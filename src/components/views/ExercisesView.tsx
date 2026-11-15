@@ -40,9 +40,16 @@ interface ExercisesViewProps {
   initialMicrotopicFilter?: string;
   onUpdateProfile: (next: UserStudyProfile) => void;
   onNavigate: (view: AppViewId, microtopicId?: string) => void;
+  onEarnGems?: (gems: number, reason: string) => void;
 }
 
 type ExamCategoryFilter = 'all' | 'concurso' | 'vestibular' | 'europa';
+type DifficultyLadderFilter =
+  | 'basic-first'
+  | 'easy-only'
+  | 'mid-only'
+  | 'hard-only'
+  | 'all';
 
 const ERROR_TAGS: Array<{
   id: ErrorCategory;
@@ -78,6 +85,7 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
   initialMicrotopicFilter = 'all',
   onUpdateProfile,
   onNavigate,
+  onEarnGems,
 }) => {
   const savedSession = useMemo(() => loadSavedExerciseSession(), []);
 
@@ -96,6 +104,9 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<ExamCategoryFilter>(
     () => (savedSession?.categoryFilter as ExamCategoryFilter) ?? 'all'
   );
+
+  const [difficultyLadder, setDifficultyLadder] =
+    useState<DifficultyLadderFilter>('basic-first');
 
   const [boardFilter, setBoardFilter] = useState<
     ExamBoard | 'all' | 'all_europe' | 'all_vestibular'
@@ -144,7 +155,7 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
 
   const filteredQuestions = useMemo(() => {
     const validTrackIds = new Set(trackMicrotopics.map((m) => m.id));
-    return ALL_QUESTIONS.filter((q) => {
+    const list = ALL_QUESTIONS.filter((q) => {
       if (microtopicFilter === 'all') {
         if (!validTrackIds.has(q.microtopicId)) return false;
       } else if (q.microtopicId !== microtopicFilter) {
@@ -173,8 +184,22 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
       if (onlyUnresolved) {
         if (questionStatusMap.get(q.id) === true) return false;
       }
+
+      if (difficultyLadder === 'easy-only') {
+        if (q.irt.b > -0.15) return false;
+      } else if (difficultyLadder === 'mid-only') {
+        if (q.irt.b <= -0.15 || q.irt.b > 0.85) return false;
+      } else if (difficultyLadder === 'hard-only') {
+        if (q.irt.b <= 0.85) return false;
+      }
+
       return true;
     });
+
+    if (difficultyLadder === 'basic-first') {
+      return [...list].sort((a, b) => a.irt.b - b.irt.b);
+    }
+    return list;
   }, [
     trackMicrotopics,
     microtopicFilter,
@@ -183,6 +208,7 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
     typeFilter,
     onlyUnresolved,
     questionStatusMap,
+    difficultyLadder,
   ]);
 
   const [currentIdx, setCurrentIdx] = useState<number>(() => {
@@ -309,6 +335,15 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
       deltaTheta,
       deltaPKnown,
     });
+
+    if (onEarnGems) {
+      onEarnGems(
+        correct ? 20 : 10,
+        correct
+          ? `✅ Acertou questão de ${currentQuestion.microtopicId.toUpperCase()} (+20 💎)`
+          : `📖 Praticou questão e revisou resolução de ${currentQuestion.microtopicId.toUpperCase()} (+10 💎)`
+      );
+    }
   };
 
   const handleTagError = (category: ErrorCategory) => {
@@ -392,6 +427,40 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
             <PenLine className="w-3.5 h-3.5" />
             {showScratchpad ? 'Ocultar Rascunho' : 'Abrir Rascunho de Cálculo'}
           </button>
+        </div>
+
+        {/* Escada Progressiva de Dificuldade ("Do Bem Básico ao Nível Atual") */}
+        <div className="p-3 rounded-xl bg-gradient-to-r from-emerald-50/70 via-amber-50/50 to-pink-50/60 border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-bold text-[var(--text-primary)]">
+            🌱 Escada de Dificuldade (Para voltar a estudar do Básico):
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ['basic-first', '🌱 Ordem Progressiva (Mais Fáceis Primeiro)'],
+                ['easy-only', '🟢 1. Só Aquecimento Básico (UNIP Base)'],
+                ['mid-only', '🟡 2. Nível Concurso Intermediário'],
+                ['hard-only', '🔴 3. Nível Avançado & Europa'],
+                ['all', '📋 Ordem Original do Banco'],
+              ] as const
+            ).map(([diffId, diffLabel]) => (
+              <button
+                key={diffId}
+                type="button"
+                onClick={() => {
+                  setDifficultyLadder(diffId);
+                  handleFilterResetIndex();
+                }}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                  difficultyLadder === diffId
+                    ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink-deep)]'
+                    : 'bg-white text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {diffLabel}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Category Quick Pills: Todos | Concursos | Vestibulares | Processos Seletivos Europeus */}

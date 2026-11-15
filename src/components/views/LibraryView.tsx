@@ -10,11 +10,15 @@ import {
   ExternalLink,
   FileText,
   FlaskConical,
+  Highlighter,
   PanelRightClose,
   PanelRightOpen,
+  PenTool,
   PlayCircle,
+  Printer,
   Search,
   Sigma,
+  Sparkles,
   Zap,
 } from 'lucide-react';
 import {
@@ -23,19 +27,27 @@ import {
   ALL_QUESTIONS,
   getMicrotopicsForTrack,
 } from '../../data/curriculum';
+import {
+  buildFriendlyApostilaForMicrotopic,
+  type CognitiveStepLevel,
+} from '../../data/friendlyApostilasGenerator';
 import type { MacroArea, UserStudyProfile } from '../../types/study';
 import { InteractiveEngineeringDiagram } from '../InteractiveDiagrams';
 import { CopyAbilityBadge, KirbyMascot } from '../KirbyArtwork';
 import { MathBlock, MathMarkdown } from '../MathMarkdown';
 import type { AppViewId } from './DashboardView';
+import { ApplePencilNotebookCanvas } from './IPadStudioView';
 
 interface LibraryViewProps {
   profile: UserStudyProfile;
   onUpdateProfile: (next: UserStudyProfile) => void;
   onNavigate: (view: AppViewId, microtopicId?: string) => void;
+  deviceMode?: 'ipad' | 'pc';
+  onEarnGems?: (gems: number, reason: string) => void;
 }
 
 type StudyTabId =
+  | 'apostila'
   | 'teoria'
   | 'formulario'
   | 'laboratorio'
@@ -55,14 +67,21 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   profile,
   onUpdateProfile,
   onNavigate,
+  deviceMode = 'pc',
+  onEarnGems,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [areaFilter, setAreaFilter] = useState<MacroArea | 'all'>('all');
-  const [activeTab, setActiveTab] = useState<StudyTabId>('teoria');
+  const [activeTab, setActiveTab] = useState<StudyTabId>('apostila');
+  const [apostilaStep, setApostilaStep] = useState<CognitiveStepLevel>(1);
+  const [highlightTheme, setHighlightTheme] = useState<
+    'none' | 'pink' | 'yellow' | 'blue'
+  >('none');
   const [activeVideoIdx, setActiveVideoIdx] = useState(0);
   const [questionsPage, setQuestionsPage] = useState(0);
   const [showTopicPicker, setShowTopicPicker] = useState(false);
   const [showSideNotes, setShowSideNotes] = useState(false);
+  const [showApplePencilSplit, setShowApplePencilSplit] = useState(false);
 
   const candidateTopics = useMemo(
     () => getMicrotopicsForTrack(profile.activeTrack),
@@ -119,9 +138,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     [selectedMt.id]
   );
 
+  const friendlyApostila = useMemo(
+    () => buildFriendlyApostilaForMicrotopic(selectedMt),
+    [selectedMt]
+  );
+  const currentApostilaChapter =
+    friendlyApostila.chapters.find((c) => c.stepLevel === apostilaStep) ??
+    friendlyApostila.chapters[0];
+
   const handleSelectTopic = (mtId: string) => {
     setActiveVideoIdx(0);
     setQuestionsPage(0);
+    setApostilaStep(1);
     setShowTopicPicker(false);
     onUpdateProfile({
       ...profile,
@@ -219,10 +247,42 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           </select>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
-            onClick={() => setShowSideNotes((s) => !s)}
+            onClick={() => {
+              setShowApplePencilSplit((s) => !s);
+              if (!showApplePencilSplit) setShowSideNotes(false);
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+              showApplePencilSplit || deviceMode === 'ipad'
+                ? 'bg-violet-100 text-violet-900 border-violet-300'
+                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <PenTool className="w-3.5 h-3.5 text-violet-700" />
+            <span>
+              {showApplePencilSplit
+                ? 'Fechar Lousa iPad'
+                : '✏️ Lousa Apple Pencil ao Lado'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
+            <span>Salvar PDF</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowSideNotes((s) => !s);
+              if (!showSideNotes) setShowApplePencilSplit(false);
+            }}
             className={`hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
               showSideNotes
                 ? 'bg-[var(--kirby-pink-soft)] text-[var(--kirby-pink)] border-[var(--border-strong)]'
@@ -329,13 +389,21 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         </section>
       )}
 
-      {/* Main Content Layout: Full Centered Sheet (or Split when Side Notes active) */}
+      {/* Main Content Layout: Full Centered Sheet (or Split when Side Notes / Apple Pencil active) */}
       <div
         className={`grid grid-cols-1 ${
-          showSideNotes ? 'lg:grid-cols-12' : ''
+          showSideNotes || showApplePencilSplit ? 'lg:grid-cols-12' : ''
         } gap-6 items-start`}
       >
-        <div className={`${showSideNotes ? 'lg:col-span-8' : ''} space-y-6`}>
+        <div
+          className={`${
+            showSideNotes
+              ? 'lg:col-span-8'
+              : showApplePencilSplit
+                ? 'lg:col-span-6'
+                : ''
+          } space-y-6`}
+        >
           {/* Clean Subject Document Header */}
           <section className="dream-card p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -351,7 +419,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
               <button
                 type="button"
-                onClick={handleToggleReadingCompleted}
+                onClick={() => {
+                  handleToggleReadingCompleted();
+                  if (!mtProgress?.readingCompleted && onEarnGems) {
+                    onEarnGems(
+                      25,
+                      `📚 Apostila ${selectedMt.code} concluída (+25 💎)`
+                    );
+                  }
+                }}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition cursor-pointer ${
                   mtProgress?.readingCompleted
                     ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30'
@@ -361,7 +437,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <CheckCircle2 className="w-4 h-4" />
                 {mtProgress?.readingCompleted
                   ? 'Leitura Concluída'
-                  : 'Marcar como Lido'}
+                  : 'Marcar Apostila Lida (+25 💎)'}
               </button>
             </div>
 
@@ -402,6 +478,19 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             <div className="flex flex-wrap gap-1.5 pt-4 border-t border-[var(--border-subtle)]">
               <button
                 type="button"
+                onClick={() => setActiveTab('apostila')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                  activeTab === 'apostila'
+                    ? 'bg-[var(--kirby-pink)] text-white shadow-2xs'
+                    : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                📚 Apostila PDF (Do Zero ao Avançado)
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setActiveTab('teoria')}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
                   activeTab === 'teoria'
@@ -410,7 +499,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 }`}
               >
                 <BookOpen className="w-3.5 h-3.5" />
-                Teoria ({selectedMt.compendium.length})
+                Compêndio Completo ({selectedMt.compendium.length})
               </button>
 
               <button
@@ -481,6 +570,307 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               </button>
             </div>
           </section>
+
+          {/* TAB 0: APOSTILA PDF PASSO A PASSO (DO BÁSICO AO AVANÇADO) */}
+          {activeTab === 'apostila' && (
+            <div className="space-y-6">
+              {/* Progressive 4-Step Cognitive Ladder Selector */}
+              <section className="dream-card p-5 space-y-4 bg-gradient-to-r from-pink-50/70 via-amber-50/40 to-sky-50/50">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-[var(--kirby-pink)]">
+                      📚 {friendlyApostila.bookTitle} • Leitura Amigável em 4 Degraus
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Comece pelo <strong>Degrau 1 (Do Zero)</strong> e pelo <strong>Degrau 2 (Passo a Passo UNIP)</strong> antes de avançar para o nível de prova!
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Highlighter className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
+                    <span className="text-[11px] font-bold text-[var(--text-secondary)]">
+                      Marca-Texto:
+                    </span>
+                    {(
+                      [
+                        { id: 'none', label: 'Padrão' },
+                        { id: 'yellow', label: '💛' },
+                        { id: 'pink', label: '🩷' },
+                        { id: 'blue', label: '💙' },
+                      ] as const
+                    ).map((hl) => (
+                      <button
+                        key={hl.id}
+                        type="button"
+                        onClick={() => setHighlightTheme(hl.id)}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold border cursor-pointer ${
+                          highlightTheme === hl.id
+                            ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink-deep)]'
+                            : 'bg-white border-[var(--border-subtle)]'
+                        }`}
+                      >
+                        {hl.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 4 Step Buttons */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {friendlyApostila.chapters.map((ch) => {
+                    const active = apostilaStep === ch.stepLevel;
+                    return (
+                      <button
+                        key={ch.stepLevel}
+                        type="button"
+                        onClick={() => setApostilaStep(ch.stepLevel)}
+                        className={`duo-btn-3d p-3.5 rounded-2xl text-left border-2 transition cursor-pointer ${
+                          active
+                            ? 'bg-[var(--kirby-pink)] border-[var(--kirby-pink-deep)] text-white'
+                            : 'bg-white border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--kirby-pink)]'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold opacity-95">
+                          {ch.badge}
+                        </div>
+                        <div className="text-xs font-bold mt-1 leading-snug">
+                          {ch.title}
+                        </div>
+                        <div className="text-[10px] opacity-80 mt-1 font-mono">
+                          ⏱️ ~{ch.readingMinutes} min de leitura
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Editorial PDF Sheet */}
+              <article
+                className={`apostila-paper-sheet p-6 sm:p-8 space-y-6 ${
+                  highlightTheme === 'yellow'
+                    ? 'bg-amber-50/40'
+                    : highlightTheme === 'pink'
+                      ? 'bg-pink-50/40'
+                      : highlightTheme === 'blue'
+                        ? 'bg-sky-50/40'
+                        : ''
+                }`}
+              >
+                {/* Chapter Header */}
+                <div className="border-b-2 border-[var(--border-subtle)] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--kirby-pink-soft)] text-[var(--kirby-pink)] text-xs font-bold">
+                      {currentApostilaChapter.badge}
+                    </span>
+                    <h2 className="font-kirby text-xl sm:text-2xl font-bold text-[var(--text-primary)] mt-1.5">
+                      {currentApostilaChapter.title}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+                      {currentApostilaChapter.subtitle}
+                    </p>
+                  </div>
+                  <div className="text-right font-mono text-xs text-[var(--text-muted)] shrink-0">
+                    Página {apostilaStep} de 4 • {selectedMt.code}
+                  </div>
+                </div>
+
+                {/* Warm Conversational Explanation */}
+                <div className="space-y-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[var(--kirby-pink)]">
+                    1. Explicação Amigável & Conceito Central
+                  </div>
+                  <div className="p-5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                    <MathMarkdown
+                      text={currentApostilaChapter.warmIntroMarkdown}
+                      className="text-sm sm:text-[15px] leading-relaxed"
+                    />
+                  </div>
+                </div>
+
+                {/* Real-World Analogy Box */}
+                <div className="p-5 rounded-2xl bg-gradient-to-br from-amber-50/80 via-white to-pink-50/60 border-2 border-amber-300 space-y-2.5">
+                  <div className="text-xs font-bold text-amber-900 uppercase tracking-wider flex items-center gap-1.5">
+                    <span>💡 {currentApostilaChapter.realWorldAnalogy.title}</span>
+                  </div>
+                  <MathMarkdown
+                    text={currentApostilaChapter.realWorldAnalogy.analogyText}
+                    className="text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed"
+                  />
+                  <div className="pt-2 border-t border-amber-200/80 text-xs text-amber-950 font-medium">
+                    <MathMarkdown
+                      text={`🏭 **Conexão Prática:** ${currentApostilaChapter.realWorldAnalogy.petrobrasConnection}`}
+                    />
+                  </div>
+                </div>
+
+                {/* Simple Concepts Vocabulary Grid */}
+                <div className="space-y-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[var(--kirby-pink)]">
+                    2. Dicionário em Português Claro (O Que Cada Coisa Significa)
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {currentApostilaChapter.simpleConcepts.map((item, i) => (
+                      <div
+                        key={i}
+                        className="p-4 rounded-2xl bg-white border border-[var(--border-subtle)] space-y-1.5 shadow-2xs"
+                      >
+                        <div className="font-kirby font-bold text-sm text-[var(--kirby-pink)]">
+                          {item.term}
+                        </div>
+                        <div className="text-xs text-[var(--text-primary)] leading-relaxed">
+                          <MathMarkdown text={item.plainMeaning} />
+                        </div>
+                        <div className="pt-1 text-[11px] font-mono text-[var(--text-secondary)]">
+                          <MathMarkdown text={`📐 ${item.unitHint}`} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Step-by-Step Worked Example (When in Step 2 or Step 1) */}
+                {(currentApostilaChapter.workedExample ??
+                  friendlyApostila.chapters[1]?.workedExample) && (
+                  <div className="p-5 sm:p-6 rounded-2xl bg-emerald-50/60 border-2 border-emerald-300 space-y-4">
+                    {(() => {
+                      const ex =
+                        currentApostilaChapter.workedExample ??
+                        friendlyApostila.chapters[1].workedExample!;
+                      return (
+                        <>
+                          <div className="flex items-center justify-between flex-wrap gap-2">
+                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-200 text-emerald-950 text-xs font-bold">
+                              ✍️ {ex.contextBadge}
+                            </span>
+                            <span className="text-xs font-mono text-emerald-800 font-semibold">
+                              Exemplo Resolvido Linha por Linha
+                            </span>
+                          </div>
+                          <h3 className="font-kirby text-base sm:text-lg font-bold text-emerald-950">
+                            {ex.title}
+                          </h3>
+                          <div className="p-3.5 rounded-xl bg-white border border-emerald-200 text-xs sm:text-sm">
+                            <MathMarkdown text={ex.problemStatement} />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                            {ex.givenData.map((d, idx) => (
+                              <div
+                                key={idx}
+                                className="px-3 py-2 rounded-lg bg-white/90 border border-emerald-200"
+                              >
+                                <MathMarkdown text={`• ${d}`} />
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="space-y-3">
+                            {ex.steps.map((st) => (
+                              <div
+                                key={st.stepNumber}
+                                className="p-4 rounded-xl bg-white border border-emerald-300 space-y-1.5"
+                              >
+                                <div className="text-xs font-bold text-emerald-900">
+                                  Passo {st.stepNumber}: {st.title}
+                                </div>
+                                <div className="text-xs text-[var(--text-secondary)]">
+                                  <MathMarkdown text={st.explanation} />
+                                </div>
+                                {st.formulaOrMath && (
+                                  <MathBlock latex={st.formulaOrMath} display />
+                                )}
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="p-3.5 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-bold">
+                            ✅ Resultado Final: {ex.finalAnswer}
+                          </div>
+                          <div className="text-xs text-emerald-950 italic">
+                            <MathMarkdown text={`💡 **Pulo do Gato:** ${ex.takeawayTip}`} />
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+                )}
+
+                {/* 1-Minute Golden Summary before Questions */}
+                <div className="p-5 rounded-2xl bg-[var(--bg-elevated)] border-2 border-[var(--kirby-pink)] space-y-2.5">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[var(--kirby-pink)]">
+                    ⭐ Resumo de 1 Minuto (Leve Isto Para as Questões!)
+                  </div>
+                  <ul className="space-y-1.5 text-xs sm:text-sm text-[var(--text-primary)]">
+                    {friendlyApostila.oneMinuteSummary.map((line, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span className="text-[var(--kirby-pink)] font-bold">•</span>
+                        <div className="flex-1">
+                          <MathMarkdown text={line} />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Bottom Apostila Navigation & Direct Action to Basic Questions */}
+                <div className="pt-4 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    {apostilaStep > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setApostilaStep(
+                            (s) => Math.max(1, s - 1) as CognitiveStepLevel
+                          )
+                        }
+                        className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-bold cursor-pointer"
+                      >
+                        ← Degrau Anterior
+                      </button>
+                    )}
+                    {apostilaStep < 4 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setApostilaStep(
+                            (s) => Math.min(4, s + 1) as CognitiveStepLevel
+                          );
+                          if (onEarnGems) {
+                            onEarnGems(
+                              15,
+                              `📖 Avançou para o Degrau ${apostilaStep + 1} da Apostila ${selectedMt.code} (+15 💎)`
+                            );
+                          }
+                        }}
+                        className="duo-btn-3d px-4 py-2 rounded-xl bg-amber-500 border-amber-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Próximo Degrau da Apostila ({apostilaStep + 1}/4) →
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onEarnGems) {
+                        onEarnGems(
+                          25,
+                          `🌱 Partiu treinar questões básicas de ${selectedMt.code} (+25 💎)`
+                        );
+                      }
+                      onNavigate('exercicios', selectedMt.id);
+                    }}
+                    className="duo-btn-3d px-5 py-2.5 rounded-xl bg-[var(--kirby-pink)] border-[var(--kirby-pink-deep)] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Zap className="w-4 h-4" />
+                    <span>
+                      Já entendi a base! Treinar Questões Fáceis de {selectedMt.code} (+25 💎)
+                    </span>
+                  </button>
+                </div>
+              </article>
+            </div>
+          )}
 
           {/* TAB 1: TEORIA COMPLETA */}
           {activeTab === 'teoria' && (
@@ -941,6 +1331,36 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 rows={16}
                 placeholder={`Anote aqui seu resumo de ${selectedMt.code} enquanto lê...`}
                 className="w-full p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] focus:bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] leading-relaxed focus:outline-none focus:border-[var(--kirby-pink)]"
+              />
+            </section>
+          </aside>
+        )}
+
+        {/* Side-by-Side iPad Apple Pencil Canvas & Ollama Tutor (Split-View) */}
+        {showApplePencilSplit && (
+          <aside className="lg:col-span-6 space-y-4 lg:sticky lg:top-20">
+            <section className="dream-card p-4 space-y-3 border-2 border-violet-300">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-bold text-violet-900 flex items-center gap-1.5">
+                  <PenTool className="w-3.5 h-3.5 text-violet-700" />
+                  <span>
+                    📱✏️ Split-View iPad: Caderno Apple Pencil & IA ({selectedMt.code})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowApplePencilSplit(false)}
+                  className="text-xs font-bold text-violet-700 cursor-pointer"
+                >
+                  Fechar Split-View
+                </button>
+              </div>
+              <ApplePencilNotebookCanvas
+                microtopic={selectedMt}
+                profile={profile}
+                onUpdateProfile={onUpdateProfile}
+                onEarnGems={onEarnGems}
+                compactMode
               />
             </section>
           </aside>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KIRBY_ABILITY_PNG_MAP } from '../components/KirbyArtwork';
+import { isVisionModelName, stripDataUrlPrefix } from '../utils/ollamaClient';
 import {
   ALL_FLASHCARDS,
   ALL_MICROTOPICS,
@@ -7,6 +8,13 @@ import {
   createInitialUserProfile,
   getMicrotopicsForTrack,
 } from './curriculum';
+import { buildFriendlyApostilaForMicrotopic } from './friendlyApostilasGenerator';
+import {
+  buyMomoStreakFreeze,
+  createInitialMomoOffensiveState,
+  recordMomoStudyActivity,
+  redeemCoupleReward,
+} from './momoOffensiveEngine';
 
 describe('Curriculum & Content Data Integrity', () => {
   it('contains all 28 microtopics, 16,800 questions (600 per microtopic across Vestibulares, Concursos & Europe), and 56 flashcards with unique IDs', () => {
@@ -119,5 +127,71 @@ describe('Curriculum & Content Data Integrity', () => {
       expect(rel.startsWith('/kirby/')).toBe(true);
       expect(rel.endsWith('.png')).toBe(true);
     }
+  });
+
+  it('generates a 4-step progressive Apostila PDF book for every single microtopic', () => {
+    for (const mt of ALL_MICROTOPICS) {
+      const book = buildFriendlyApostilaForMicrotopic(mt);
+      expect(book.microtopicId).toBe(mt.id);
+      expect(book.chapters).toHaveLength(4);
+      expect(book.chapters[0].stepLevel).toBe(1);
+      expect(book.chapters[1].stepLevel).toBe(2);
+      expect(book.chapters[1].workedExample).toBeDefined();
+      expect(book.chapters[1].workedExample?.steps.length).toBeGreaterThanOrEqual(2);
+      expect(book.oneMinuteSummary.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('handles Momo Offensive Duolingo streak, freeze shield purchase, and couple rewards (Sushi 16d, Viagem 50d)', () => {
+    const init = createInitialMomoOffensiveState();
+    expect(init.streakDays).toBeGreaterThanOrEqual(1);
+    expect(init.gems).toBe(250);
+    expect(init.streakFreezes).toBe(1);
+
+    const sushiReward = init.rewards.find((r) => r.requiredStreakDays === 16);
+    const tripReward = init.rewards.find((r) => r.requiredStreakDays === 50);
+    expect(sushiReward).toBeDefined();
+    expect(sushiReward?.title.toLowerCase()).toContain('sushi');
+    expect(tripReward).toBeDefined();
+    expect(tripReward?.title.toLowerCase()).toContain('viagem');
+
+    // Record study activity to light today's flame and earn gems
+    const afterStudy = recordMomoStudyActivity(init, {
+      xpEarned: 35,
+      gemsEarned: 40,
+      reasonText: 'Leitura Degrau 1 concluída',
+      microtopicId: 'm-thermo-12',
+      advanceNodeToAtLeast: 1,
+    });
+    expect(afterStudy.todayFlameLit).toBe(true);
+    expect(afterStudy.gems).toBeGreaterThan(init.gems);
+    expect(afterStudy.duolingoNodeLevelByTopic['m-thermo-12']).toBe(1);
+
+    // Equip 2nd Streak Freeze using gems
+    const freezeRes = buyMomoStreakFreeze(afterStudy);
+    expect(freezeRes.success).toBe(true);
+    expect(freezeRes.nextState.streakFreezes).toBe(2);
+
+    // Simulate reaching 16-day streak and redeeming the Sushi voucher
+    const stateAt16: typeof afterStudy = {
+      ...freezeRes.nextState,
+      streakDays: 16,
+    };
+    const redeemRes = redeemCoupleReward(stateAt16, sushiReward!.id, false);
+    expect(redeemRes.success).toBe(true);
+    const redeemedSushi = redeemRes.nextState.rewards.find(
+      (r) => r.id === sushiReward!.id
+    );
+    expect(redeemedSushi?.redeemed).toBe(true);
+  });
+
+  it('strips data URL prefixes and detects vision models for Ollama integration', () => {
+    expect(
+      stripDataUrlPrefix('data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==')
+    ).toBe('iVBORw0KGgoAAAANSUhEUg==');
+    expect(isVisionModelName('llama3.2-vision:latest')).toBe(true);
+    expect(isVisionModelName('qwen2.5-vl:7b')).toBe(true);
+    expect(isVisionModelName('llava:13b')).toBe(true);
+    expect(isVisionModelName('llama3.2:3b')).toBe(false);
   });
 });

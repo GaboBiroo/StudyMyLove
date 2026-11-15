@@ -41,14 +41,18 @@ import type {
 import {
   BossMascot,
   CopyAbilityBadge,
+  DuolingoKirbyCompanion,
   KirbyMascot,
   type KirbyMascotVariant,
   MaximTomatoIcon,
   WarpStarIcon,
 } from '../KirbyArtwork';
+import type { MomoOffensiveState } from '../../data/momoOffensiveEngine';
 
 export type AppViewId =
   | 'dashboard'
+  | 'ofensiva'
+  | 'ipad-studio'
   | 'rotina'
   | 'biblioteca'
   | 'exercicios'
@@ -61,6 +65,8 @@ interface DashboardViewProps {
   onUpdateProfile: (next: UserStudyProfile) => void;
   onNavigate: (view: AppViewId, microtopicId?: string) => void;
   onOpenTutorialModal?: () => void;
+  momoState?: MomoOffensiveState;
+  deviceMode?: 'ipad' | 'pc';
 }
 
 const LOVE_NOTES: Array<{
@@ -99,6 +105,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onUpdateProfile,
   onNavigate,
   onOpenTutorialModal,
+  momoState,
+  deviceMode = 'pc',
 }) => {
   const [loveNoteIdx, setLoveNoteIdx] = useState(0);
   const [loveCardExpanded, setLoveCardExpanded] = useState(true);
@@ -342,6 +350,129 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
         )}
+      </section>
+
+      {/* 1.5 OFENSIVA DO MOMO (DUOLINGO VIBE) + COMEÇO DO BÁSICO + ESTÚDIO IPAD */}
+      <section className="dream-card p-5 sm:p-6 bg-gradient-to-br from-amber-50/70 via-pink-50/60 to-violet-50/50 border-2 border-[var(--border-strong)] space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-orange-100 text-orange-900 border border-orange-300 text-xs font-bold">
+              <span>🔥 OFENSIVA DO MOMO • TRILHA DUOLINGO & MODO IPAD</span>
+            </div>
+            <h2 className="font-kirby text-xl sm:text-2xl font-bold text-[var(--text-primary)]">
+              Comece do Básico no Seu Ritmo & Ganhe Vales com o Momo!
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-2xl">
+              Tudo agora começa do <strong>bem básico (Degrau 1: Intuição sem Medo)</strong> em formato de <strong>Apostila PDF agradável</strong>. Cumprindo sua meta diária você acende o <strong>Foguinho 🔥</strong>, ganha <strong>Gemas 💎</strong> para ativar <strong>Bloqueio de Ofensiva 🧊</strong> e desbloqueia recompensas reais (<strong>Sushi aos 16 dias 🍣</strong>, <strong>Compras aos 35 dias 🛍️</strong>, <strong>Viagem aos 50 dias ✈️</strong>)!
+            </p>
+          </div>
+
+          {momoState && (
+            <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => onNavigate('ofensiva')}
+                className="px-3.5 py-2.5 rounded-2xl bg-white border-2 border-orange-300 text-center cursor-pointer shadow-2xs"
+              >
+                <div className="font-kirby font-bold text-lg text-orange-600">
+                  🔥 {momoState.streakDays}d
+                </div>
+                <div className="text-[10px] font-bold text-[var(--text-secondary)]">
+                  Ofensiva
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('ofensiva')}
+                className="px-3.5 py-2.5 rounded-2xl bg-white border-2 border-pink-300 text-center cursor-pointer shadow-2xs"
+              >
+                <div className="font-kirby font-bold text-lg text-pink-600">
+                  💎 {momoState.gems}
+                </div>
+                <div className="text-[10px] font-bold text-[var(--text-secondary)]">
+                  Gemas
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('ofensiva')}
+                className="px-3.5 py-2.5 rounded-2xl bg-white border-2 border-sky-300 text-center cursor-pointer shadow-2xs"
+              >
+                <div className="font-kirby font-bold text-lg text-sky-600">
+                  🧊 {momoState.streakFreezes}/{momoState.maxStreakFreezes}
+                </div>
+                <div className="text-[10px] font-bold text-[var(--text-secondary)]">
+                  Bloqueios
+                </div>
+              </button>
+            </div>
+          )}
+        </div>
+
+        <DuolingoKirbyCompanion
+          mood={
+            deviceMode === 'ipad'
+              ? 'ipad-artist'
+              : momoState?.todayFlameLit
+                ? 'flame-active'
+                : 'gentle-nudge'
+          }
+          streakDays={momoState?.streakDays ?? 1}
+          onActionClick={() => onNavigate('ofensiva')}
+          actionLabel="🔥 Abrir Trilha Duolingo & Cofre de Vales (Sushi 16d • Viagem 50d)"
+        />
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+          <button
+            type="button"
+            onClick={() => onNavigate('ofensiva')}
+            className="duo-btn-3d p-4 rounded-2xl bg-white border-2 border-orange-300 text-left flex items-center justify-between gap-3 cursor-pointer"
+          >
+            <div>
+              <div className="text-xs font-bold text-orange-800">
+                🔥 1. Ofensiva do Momo & Trilha
+              </div>
+              <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                Caminho passo a passo estilo Duolingo + Bloqueio de Gelo + Vales do Casal
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-orange-600 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('biblioteca')}
+            className="duo-btn-3d p-4 rounded-2xl bg-white border-2 border-pink-300 text-left flex items-center justify-between gap-3 cursor-pointer"
+          >
+            <div>
+              <div className="text-xs font-bold text-pink-800">
+                📚 2. Apostilas PDF (Do Básico ao Avançado)
+              </div>
+              <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                Comece pelo Degrau 1 (Do Zero) com explicação acolhedora e exemplo resolvido
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-pink-600 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('ipad-studio')}
+            className="duo-btn-3d p-4 rounded-2xl bg-white border-2 border-violet-300 text-left flex items-center justify-between gap-3 cursor-pointer"
+          >
+            <div>
+              <div className="text-xs font-bold text-violet-800">
+                📱✏️ 3. Caderno iPad + Apple Pencil & Ollama
+              </div>
+              <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                Desenhe resumos com o Apple Pencil e receba feedback do Tutor IA Ollama
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-violet-600 shrink-0" />
+          </button>
+        </div>
       </section>
 
       {/* 2. TUTORIAL PASSO A PASSO DE COMO USAR */}

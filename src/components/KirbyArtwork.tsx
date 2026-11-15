@@ -234,3 +234,153 @@ export const BossMascot: React.FC<{
     />
   );
 };
+
+export const FriendHeartIcon: React.FC<{ size?: number; className?: string }> = ({
+  size = 22,
+  className = '',
+}) => (
+  <img
+    src="/kirby/friend-heart.png"
+    alt="Friend Heart Oficial"
+    width={size}
+    height={size}
+    loading="eager"
+    decoding="async"
+    draggable={false}
+    style={{ width: size, height: size }}
+    className={`object-contain select-none shrink-0 inline-block ${className}`}
+  />
+);
+
+export type DuolingoKirbyMood =
+  | 'flame-active'
+  | 'freeze-shield'
+  | 'celebrate-combo'
+  | 'gentle-nudge'
+  | 'ipad-artist';
+
+export const DuolingoKirbyCompanion: React.FC<{
+  mood: DuolingoKirbyMood;
+  streakDays?: number;
+  speechTitle?: string;
+  speechText?: string;
+  size?: number;
+  onActionClick?: () => void;
+  actionLabel?: string;
+}> = ({
+  mood,
+  streakDays = 1,
+  speechTitle,
+  speechText,
+  size = 76,
+  onActionClick,
+  actionLabel,
+}) => {
+  const moodConfig: Record<
+    DuolingoKirbyMood,
+    {
+      variant: KirbyMascotVariant;
+      animClass: string;
+      badgeEmoji: string;
+      defaultTitle: string;
+      defaultSpeech: string;
+      auraBg: string;
+      borderAccent: string;
+    }
+  > = {
+    'flame-active': {
+      variant: 'fire',
+      animClass: 'animate-kirby-flame',
+      badgeEmoji: '🔥',
+      defaultTitle: `Ofensiva do Momo Acesa: ${streakDays} ${streakDays === 1 ? 'Dia' : 'Dias'}!`,
+      defaultSpeech:
+        'Poyo!! Seu foguinho de hoje está brilhando forte! Cada passo aproxima você dos seus vales especiais com o Momo ♥',
+      auraBg: 'bg-gradient-to-br from-amber-50 via-orange-50/70 to-pink-50',
+      borderAccent: 'border-amber-300',
+    },
+    'freeze-shield': {
+      variant: 'bubble',
+      animClass: 'animate-kirby-ice',
+      badgeEmoji: '🧊',
+      defaultTitle: 'Bloqueio de Ofensiva Equipado!',
+      defaultSpeech:
+        'Fique tranquila! Seu escudo de gelo protege sua Ofensiva do Momo se algum dia corrido acontecer. Que tal acender o foguinho de hoje?',
+      auraBg: 'bg-gradient-to-br from-sky-50 via-cyan-50/70 to-indigo-50',
+      borderAccent: 'border-sky-300',
+    },
+    'celebrate-combo': {
+      variant: 'starride',
+      animClass: 'animate-kirby-duo-bounce',
+      badgeEmoji: '🎉',
+      defaultTitle: 'Combo Perfeito na Trilha!',
+      defaultSpeech:
+        'Uau, Thaisa!! Você está voando na Warp Star! Mais Gemas Estelares adicionadas ao seu cofre ♥',
+      auraBg: 'bg-gradient-to-br from-pink-50 via-amber-50/70 to-rose-50',
+      borderAccent: 'border-pink-300',
+    },
+    'gentle-nudge': {
+      variant: 'classic',
+      animClass: 'animate-kirby-duo-bounce',
+      badgeEmoji: '🌱',
+      defaultTitle: 'Vamos começar pelo básico hoje?',
+      defaultSpeech:
+        'Sem pressa e sem pressão! Escolha apenas 1 capítulo curtinho da Apostila ou 5 questões fáceis para manter seu Foguinho aceso ♥',
+      auraBg: 'bg-gradient-to-br from-rose-50 via-pink-50/60 to-amber-50/50',
+      borderAccent: 'border-pink-200',
+    },
+    'ipad-artist': {
+      variant: 'doctor',
+      animClass: 'animate-kirby-duo-bounce',
+      badgeEmoji: '✏️',
+      defaultTitle: 'Estúdio iPad + Apple Pencil Ativo!',
+      defaultSpeech:
+        'Desenhe seus resumos, grife fórmulas e peça para o Tutor IA (Ollama) analisar sua folha manuscrita!',
+      auraBg: 'bg-gradient-to-br from-violet-50 via-pink-50/60 to-sky-50',
+      borderAccent: 'border-violet-300',
+    },
+  };
+
+  const cfg = moodConfig[mood] ?? moodConfig['gentle-nudge'];
+
+  return (
+    <div
+      className={`rounded-2xl border-2 ${cfg.borderAccent} ${cfg.auraBg} p-4 flex flex-col sm:flex-row items-center gap-4 shadow-xs relative overflow-hidden`}
+    >
+      {/* Animated Mascot Container */}
+      <div className="relative shrink-0 flex items-center justify-center w-24 h-24 rounded-2xl bg-white/85 border border-[var(--border-subtle)] shadow-2xs">
+        <KirbyMascot
+          ability={cfg.variant}
+          size={size}
+          className={cfg.animClass}
+        />
+        <span className="absolute -top-1.5 -right-1.5 text-lg animate-sparkle-float select-none">
+          {cfg.badgeEmoji}
+        </span>
+        <span className="absolute -bottom-1 -left-1 select-none animate-sparkle-float">
+          <FriendHeartIcon size={18} />
+        </span>
+      </div>
+
+      {/* Duolingo-style Speech Bubble */}
+      <div className="flex-1 min-w-0 text-center sm:text-left space-y-1.5">
+        <div className="font-kirby font-bold text-sm sm:text-base text-[var(--text-primary)] flex items-center justify-center sm:justify-start gap-2 flex-wrap">
+          <span>{speechTitle ?? cfg.defaultTitle}</span>
+        </div>
+        <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+          {speechText ?? cfg.defaultSpeech}
+        </p>
+        {onActionClick && actionLabel && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={onActionClick}
+              className="duo-btn-3d inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[var(--kirby-pink)] border-[var(--kirby-pink-deep)] text-white text-xs font-bold cursor-pointer"
+            >
+              <span>{actionLabel}</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

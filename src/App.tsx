@@ -4,9 +4,11 @@ import {
   BookOpen,
   Brain,
   Clock,
+  Flame,
   Heart,
   HelpCircle,
   Home,
+  Laptop,
   Menu,
   Moon,
   PanelLeftClose,
@@ -18,6 +20,7 @@ import {
   Sparkles,
   Sun,
   Swords,
+  Tablet,
   X,
   Zap,
 } from 'lucide-react';
@@ -30,8 +33,10 @@ import {
 import { AutoRevisionView } from './components/views/AutoRevisionView';
 import { DashboardView, type AppViewId } from './components/views/DashboardView';
 import { ExercisesView } from './components/views/ExercisesView';
+import { IPadStudioView } from './components/views/IPadStudioView';
 import { LibraryView } from './components/views/LibraryView';
 import { MatrixView } from './components/views/MatrixView';
+import { MomoOffensiveView } from './components/views/MomoOffensiveView';
 import { RoutineView } from './components/views/RoutineView';
 import { SimuladosView } from './components/views/SimuladosView';
 import {
@@ -40,8 +45,21 @@ import {
   ALL_QUESTIONS,
   getMicrotopicsForTrack,
 } from './data/curriculum';
+import {
+  loadMomoOffensiveState,
+  type MomoOffensiveState,
+  recordMomoStudyActivity,
+} from './data/momoOffensiveEngine';
 import { TRACK_METADATA } from './data/planetsAndCopyAbilities';
 import type { StudyTrack, UserStudyProfile } from './types/study';
+import {
+  detectNativeIPadOS,
+  type DeviceModePreference,
+  loadApplePencilSeen,
+  loadDevicePreference,
+  markApplePencilSeen,
+  saveDevicePreference,
+} from './utils/deviceDetection';
 import { loadUserProfile, saveUserProfile } from './utils/storage';
 
 type KirbyThemeId = 'popstar' | 'dreamland' | 'fountain';
@@ -58,13 +76,25 @@ const NAV_GROUPS: Array<{
   }>;
 }> = [
   {
-    groupLabel: 'Meu Espaço',
+    groupLabel: 'Meu Espaço & Ofensiva',
     items: [
       {
         id: 'dashboard',
         label: 'Início & Guia',
         subtitle: 'Dedicatória, Tutorial & Dia',
         icon: Home,
+      },
+      {
+        id: 'ofensiva',
+        label: 'Ofensiva do Momo 🔥',
+        subtitle: 'Trilha Duolingo, Bloqueio & Vales',
+        icon: Flame,
+      },
+      {
+        id: 'ipad-studio',
+        label: 'Caderno iPad & IA ✏️',
+        subtitle: 'Apple Pencil & Tutor Ollama',
+        icon: Tablet,
       },
       {
         id: 'rotina',
@@ -79,14 +109,14 @@ const NAV_GROUPS: Array<{
     items: [
       {
         id: 'biblioteca',
-        label: 'Caderno & Teoria',
-        subtitle: '28 Matérias, Fórmulas & Aulas',
+        label: 'Apostilas PDF & Teoria',
+        subtitle: 'Do Básico ao Avançado + Aulas',
         icon: BookOpen,
       },
       {
         id: 'exercicios',
         label: 'Banco de Questões',
-        subtitle: '16.800 Questões Comentadas',
+        subtitle: '16.800 Questões Niveladas',
         icon: Zap,
       },
       {
@@ -124,6 +154,62 @@ export function App() {
   const [profile, setProfile] = useState<UserStudyProfile>(() =>
     loadUserProfile()
   );
+  const [momoState, setMomoState] = useState<MomoOffensiveState>(() =>
+    loadMomoOffensiveState()
+  );
+  const [devicePref, setDevicePref] = useState<DeviceModePreference>(() =>
+    loadDevicePreference()
+  );
+  const [applePencilSeen, setApplePencilSeen] = useState<boolean>(() =>
+    loadApplePencilSeen()
+  );
+  const [isNativeIPad, setIsNativeIPad] = useState<boolean>(() =>
+    detectNativeIPadOS()
+  );
+
+  useEffect(() => {
+    const onResize = () => {
+      setIsNativeIPad(detectNativeIPadOS());
+    };
+    const onGlobalPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'pen') {
+        markApplePencilSeen();
+        setApplePencilSeen(true);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('pointerdown', onGlobalPointerDown, { passive: true });
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('pointerdown', onGlobalPointerDown);
+    };
+  }, []);
+
+  const effectiveDeviceMode: 'ipad' | 'pc' =
+    devicePref === 'ipad'
+      ? 'ipad'
+      : devicePref === 'pc'
+        ? 'pc'
+        : isNativeIPad || applePencilSeen
+          ? 'ipad'
+          : 'pc';
+
+  const handleChangeDevicePref = (nextPref: DeviceModePreference) => {
+    setDevicePref(nextPref);
+    saveDevicePreference(nextPref);
+  };
+
+  const handleEarnGems = (gems: number, reason: string) => {
+    setMomoState((prev) =>
+      recordMomoStudyActivity(prev, {
+        xpEarned: Math.max(15, Math.round(gems * 0.8)),
+        gemsEarned: gems,
+        reasonText: reason,
+        microtopicId: profile.selectedMicrotopicId,
+      })
+    );
+  };
+
   const [activeView, setActiveView] = useState<AppViewId>('dashboard');
   const [exerciseScope, setExerciseScope] = useState<string>('all');
   const [revisionScope, setRevisionScope] = useState<'due' | 'selected'>('due');
@@ -309,7 +395,11 @@ export function App() {
     FLAT_NAV_ITEMS.find((n) => n.id === activeView)?.label ?? 'Início & Guia';
 
   return (
-    <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)] flex flex-col lg:flex-row">
+    <div
+      className={`min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)] flex flex-col lg:flex-row ${
+        effectiveDeviceMode === 'ipad' ? 'ipad-ergonomic-mode' : ''
+      }`}
+    >
       {/* Mobile Header */}
       <header className="lg:hidden sticky top-0 z-40 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
@@ -623,16 +713,62 @@ export function App() {
             </div>
           </div>
 
-          {/* Right: Quick Search + Persistent Timer + Tutorial Button */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          {/* Right: Duolingo HUD (Ofensiva, Gemas, Bloqueio) + iPad/PC Mode + Search + Timer */}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Duolingo-style Ofensiva do Momo Top Bar Pills */}
+            <button
+              type="button"
+              onClick={() => handleNavigate('ofensiva')}
+              title="Abrir Ofensiva do Momo, Bloqueio de Gelo e Vales do Casal"
+              className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-xs font-bold text-amber-950 transition cursor-pointer"
+            >
+              <span>🔥 {momoState.streakDays}d</span>
+              <span className="text-pink-700">💎 {momoState.gems}</span>
+              <span className="hidden sm:inline text-sky-700">
+                🧊 {momoState.streakFreezes}/{momoState.maxStreakFreezes}
+              </span>
+            </button>
+
+            {/* Adaptive iPadOS + Apple Pencil vs PC Switcher */}
+            <button
+              type="button"
+              onClick={() => {
+                if (activeView !== 'ipad-studio' && effectiveDeviceMode === 'ipad') {
+                  handleNavigate('ipad-studio');
+                } else {
+                  handleChangeDevicePref(
+                    effectiveDeviceMode === 'ipad' ? 'pc' : 'ipad'
+                  );
+                }
+              }}
+              title="Alternar Modo iPad + Apple Pencil / Modo PC"
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                effectiveDeviceMode === 'ipad'
+                  ? 'bg-violet-100 text-violet-900 border-violet-300'
+                  : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+              }`}
+            >
+              {effectiveDeviceMode === 'ipad' ? (
+                <>
+                  <Tablet className="w-3.5 h-3.5 text-violet-700" />
+                  <span>iPad + Pencil</span>
+                </>
+              ) : (
+                <>
+                  <Laptop className="w-3.5 h-3.5" />
+                  <span>Modo PC</span>
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="hidden md:flex items-center justify-between gap-4 px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-muted)] w-56 lg:w-64 transition cursor-pointer"
+              className="hidden xl:flex items-center justify-between gap-3 px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-muted)] w-48 transition cursor-pointer"
             >
               <span className="flex items-center gap-2 truncate">
                 <Search className="w-3.5 h-3.5 shrink-0 text-[var(--kirby-pink)]" />
-                <span className="truncate">Buscar matéria ou norma...</span>
+                <span className="truncate">Buscar matéria...</span>
               </span>
               <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
                 Ctrl K
@@ -706,6 +842,26 @@ export function App() {
               onUpdateProfile={handleUpdateProfile}
               onNavigate={handleNavigate}
               onOpenTutorialModal={() => setTutorialModalOpen(true)}
+              momoState={momoState}
+              deviceMode={effectiveDeviceMode}
+            />
+          )}
+          {activeView === 'ofensiva' && (
+            <MomoOffensiveView
+              profile={profile}
+              momoState={momoState}
+              onUpdateMomoState={setMomoState}
+              onNavigate={handleNavigate}
+            />
+          )}
+          {activeView === 'ipad-studio' && (
+            <IPadStudioView
+              profile={profile}
+              onUpdateProfile={handleUpdateProfile}
+              deviceMode={effectiveDeviceMode}
+              devicePref={devicePref}
+              onChangeDevicePref={handleChangeDevicePref}
+              onEarnGems={handleEarnGems}
             />
           )}
           {activeView === 'rotina' && (
@@ -720,6 +876,8 @@ export function App() {
               profile={profile}
               onUpdateProfile={handleUpdateProfile}
               onNavigate={handleNavigate}
+              deviceMode={effectiveDeviceMode}
+              onEarnGems={handleEarnGems}
             />
           )}
           {activeView === 'exercicios' && (
@@ -729,6 +887,7 @@ export function App() {
               initialMicrotopicFilter={exerciseScope}
               onUpdateProfile={handleUpdateProfile}
               onNavigate={handleNavigate}
+              onEarnGems={handleEarnGems}
             />
           )}
           {activeView === 'auto-revisao' && (
