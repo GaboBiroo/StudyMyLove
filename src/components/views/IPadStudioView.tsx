@@ -1,19 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
-  CheckCircle2,
   Download,
-  Eraser,
-  Highlighter,
-  Image as ImageIcon,
-  PenTool,
-  RefreshCw,
-  RotateCcw,
-  Send,
-  Settings,
-  Sparkles,
-  Tablet,
-  Trash2,
+  X,
 } from 'lucide-react';
 import { ALL_MICROTOPICS } from '../../data/curriculum';
 import type { Microtopic, UserStudyProfile } from '../../types/study';
@@ -28,10 +17,15 @@ import {
   saveOllamaConfig,
 } from '../../utils/ollamaClient';
 import {
-  CopyAbilityBadge,
   KirbyMascot,
 } from '../KirbyArtwork';
 import { MathMarkdown } from '../MathMarkdown';
+import { DuoButton } from '../ui/DuoButton';
+import {
+  FloatingPencilDock,
+  type DrawingTool,
+} from '../ui/FloatingPencilDock';
+import type { AppViewId } from './DashboardView';
 
 export type PaperTemplateId =
   | 'dot-grid'
@@ -40,73 +34,36 @@ export type PaperTemplateId =
   | 'kirby-pink'
   | 'blank';
 
-const INK_COLORS = [
-  { id: '#1E1B4B', label: 'Azul-Noite Nankin' },
-  { id: '#E11D48', label: 'Rosa/Vermelho Destaque' },
-  { id: '#2563EB', label: 'Azul Caneta' },
-  { id: '#059669', label: 'Verde Engenharia' },
-  { id: '#7C3AED', label: 'Roxo Elétrica' },
-  { id: '#D97706', label: 'Âmbar Termo' },
-];
-
-const HIGHLIGHT_COLORS = [
-  { id: 'rgba(253, 224, 71, 0.38)', label: 'Marca-Texto Amarelo' },
-  { id: 'rgba(244, 140, 165, 0.35)', label: 'Marca-Texto Rosa Kirby' },
-  { id: 'rgba(125, 211, 252, 0.38)', label: 'Marca-Texto Azul' },
-  { id: 'rgba(134, 239, 172, 0.38)', label: 'Marca-Texto Verde' },
-];
-
 const CANVAS_STORAGE_PREFIX = 'studymylove_ipad_canvas_v1_';
 
-interface ApplePencilNotebookCanvasProps {
+export interface ApplePencilNotebookCanvasProps {
   microtopic: Microtopic;
-  profile: UserStudyProfile;
-  onUpdateProfile: (next: UserStudyProfile) => void;
-  onEarnGems?: (gems: number, reason: string) => void;
+  profile?: UserStudyProfile;
+  onUpdateProfile?: (next: UserStudyProfile) => void;
   compactMode?: boolean;
+  onEarnGems?: (gems: number, reason: string) => void;
+  paperTemplate?: PaperTemplateId;
 }
 
-export const ApplePencilNotebookCanvas: React.FC<
-  ApplePencilNotebookCanvasProps
-> = ({
+export const ApplePencilNotebookCanvas: React.FC<ApplePencilNotebookCanvasProps> = ({
   microtopic,
-  profile,
-  onUpdateProfile,
-  onEarnGems,
   compactMode = false,
+  paperTemplate = 'eng-grid',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
 
-  const [tool, setTool] = useState<'pen' | 'highlighter' | 'eraser'>('pen');
-  const [inkColor, setInkColor] = useState(INK_COLORS[0].id);
-  const [highlightColor, setHighlightColor] = useState(HIGHLIGHT_COLORS[0].id);
+  const [tool, setTool] = useState<DrawingTool>('pen');
+  const [inkColor, setInkColor] = useState('#2B1E28');
+  const [highlightColor, setHighlightColor] = useState(
+    'rgba(254, 240, 138, 0.45)'
+  );
   const [strokeWidth, setStrokeWidth] = useState(3);
-  const [paperTemplate, setPaperTemplate] =
-    useState<PaperTemplateId>('eng-grid');
-  const [strictPencilOnly, setStrictPencilOnly] = useState(false);
-  const [lastPointerDetected, setLastPointerDetected] = useState<
-    'pen' | 'touch' | 'mouse'
-  >('mouse');
-  const [lastPressure, setLastPressure] = useState<number>(0.5);
-  const [strokeCount, setStrokeCount] = useState<number>(0);
+  const [strictPencilOnly, setStrictPencilOnly] = useState(true);
   const [undoStack, setUndoStack] = useState<string[]>([]);
+  const [, setStrokeCount] = useState(0);
 
-  // Ollama AI Tutor state
-  const [ollamaCfg, setOllamaCfg] = useState<OllamaConfig>(() =>
-    loadOllamaConfig()
-  );
-  const [showOllamaSettings, setShowOllamaSettings] = useState(false);
-  const [ollamaOnline, setOllamaOnline] = useState<boolean | null>(null);
-  const [installedModels, setInstalledModels] = useState<OllamaModelInfo[]>([]);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [customPrompt, setCustomPrompt] = useState('');
-  const [aiResponse, setAiResponse] = useState<OllamaFeedbackResponse | null>(
-    null
-  );
-
-  const mtProgress = profile.microtopics[microtopic.id];
   const storageKey = `${CANVAS_STORAGE_PREFIX}${microtopic.id}`;
 
   // Load saved drawing when microtopic changes
@@ -135,24 +92,6 @@ export const ApplePencilNotebookCanvas: React.FC<
       // ignore
     }
   }, [storageKey]);
-
-  // Probe Ollama server on mount
-  useEffect(() => {
-    let mounted = true;
-    probeOllamaServer(ollamaCfg.baseUrl).then((res) => {
-      if (!mounted) return;
-      setOllamaOnline(res.online);
-      setInstalledModels(res.models);
-      if (res.online && res.resolvedUrl && res.resolvedUrl !== ollamaCfg.baseUrl) {
-        const nextCfg = { ...ollamaCfg, baseUrl: res.resolvedUrl };
-        setOllamaCfg(nextCfg);
-        saveOllamaConfig(nextCfg);
-      }
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [ollamaCfg.baseUrl]);
 
   const persistCanvas = () => {
     const canvas = canvasRef.current;
@@ -192,7 +131,6 @@ export const ApplePencilNotebookCanvas: React.FC<
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pType = (e.pointerType as 'pen' | 'touch' | 'mouse') || 'mouse';
-    setLastPointerDetected(pType);
 
     if (strictPencilOnly && pType === 'touch') {
       // Palm rejection: ignore finger/palm touch when strict Apple Pencil mode is on
@@ -208,7 +146,6 @@ export const ApplePencilNotebookCanvas: React.FC<
     isDrawingRef.current = true;
     const pt = getCanvasCoordinates(canvas, e.clientX, e.clientY);
     lastPointRef.current = pt;
-    setLastPressure(e.pressure || 0.5);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -234,7 +171,6 @@ export const ApplePencilNotebookCanvas: React.FC<
       const currPt = getCanvasCoordinates(canvas, ev.clientX, ev.clientY);
       const prevPt = lastPointRef.current ?? currPt;
       const pressure = ev.pressure > 0 ? ev.pressure : 0.5;
-      setLastPressure(Number(pressure.toFixed(2)));
 
       ctx.save();
       ctx.lineCap = 'round';
@@ -266,13 +202,18 @@ export const ApplePencilNotebookCanvas: React.FC<
 
       lastPointRef.current = currPt;
     }
+
+    setStrokeCount((c: number) => c + 1);
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isDrawingRef.current) return;
     isDrawingRef.current = false;
     lastPointRef.current = null;
-    setStrokeCount((c) => c + 1);
+    const canvas = canvasRef.current;
+    if (canvas && canvas.hasPointerCapture(e.pointerId)) {
+      canvas.releasePointerCapture(e.pointerId);
+    }
     persistCanvas();
   };
 
@@ -282,77 +223,193 @@ export const ApplePencilNotebookCanvas: React.FC<
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const lastSnap = undoStack[undoStack.length - 1];
+    const previousSnap = undoStack[undoStack.length - 1];
     setUndoStack((prev) => prev.slice(0, -1));
 
-    const img = new Image();
-    img.onload = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (previousSnap) {
+      const img = new Image();
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        persistCanvas();
+      };
+      img.src = previousSnap;
+    } else {
       persistCanvas();
-    };
-    img.src = lastSnap;
+    }
   };
 
   const handleClearCanvas = () => {
+    pushSnapshotForUndo();
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    pushSnapshotForUndo();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    setStrokeCount(0);
-    try {
-      localStorage.removeItem(storageKey);
-    } catch {
-      // ignore
-    }
+    persistCanvas();
   };
 
   const handleDownloadPNG = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const link = document.createElement('a');
-    link.download = `Resumo_Thaisa_${microtopic.code}.png`;
-    link.href = canvas.toDataURL('image/png');
-    link.click();
+    const url = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `studymylove-${microtopic.code}-resumo.png`;
+    a.click();
   };
 
-  const handleUploadSummaryImage = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const canvas = canvasRef.current;
-      if (!canvas || typeof reader.result !== 'string') return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      pushSnapshotForUndo();
-      const img = new Image();
-      img.onload = () => {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        setStrokeCount((c) => c + 15);
-        persistCanvas();
+  const paperBgStyle = useMemo(() => {
+    if (paperTemplate === 'eng-grid') {
+      return {
+        backgroundColor: '#FFFFFF',
+        backgroundImage:
+          'linear-gradient(to right, rgba(59, 130, 246, 0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(59, 130, 246, 0.12) 1px, transparent 1px)',
+        backgroundSize: '24px 24px',
       };
-      img.src = reader.result;
+    }
+    if (paperTemplate === 'dot-grid') {
+      return {
+        backgroundColor: '#FFFFFF',
+        backgroundImage:
+          'radial-gradient(circle, rgba(100, 116, 139, 0.25) 1.2px, transparent 1.2px)',
+        backgroundSize: '22px 22px',
+      };
+    }
+    if (paperTemplate === 'cornell') {
+      return {
+        backgroundColor: '#FFFFFF',
+        backgroundImage:
+          'linear-gradient(to bottom, rgba(203, 213, 225, 0.6) 1px, transparent 1px)',
+        backgroundSize: '100% 28px',
+      };
+    }
+    if (paperTemplate === 'kirby-pink') {
+      return {
+        backgroundColor: '#FFF5F7',
+        backgroundImage:
+          'radial-gradient(circle, rgba(244, 140, 165, 0.28) 1.2px, transparent 1.2px)',
+        backgroundSize: '24px 24px',
+      };
+    }
+    return {
+      backgroundColor: '#FFFFFF',
     };
-    reader.readAsDataURL(file);
-  };
+  }, [paperTemplate]);
 
-  const handleUpdateNotesText = (text: string) => {
-    if (!mtProgress) return;
-    onUpdateProfile({
-      ...profile,
-      microtopics: {
-        ...profile.microtopics,
-        [microtopic.id]: {
-          ...mtProgress,
-          notes: text,
-        },
-      },
+  return (
+    <div className="relative w-full h-full flex flex-col select-none">
+      {/* Canvas Container with Paper Pattern */}
+      <div
+        style={paperBgStyle}
+        className="relative flex-1 w-full border-2 border-[#E5E5E5] rounded-2xl overflow-hidden shadow-xs"
+      >
+        {paperTemplate === 'cornell' && (
+          <div className="pointer-events-none absolute top-0 bottom-0 left-[26%] border-l-2 border-rose-300/70" />
+        )}
+
+        <canvas
+          ref={canvasRef}
+          width={1600}
+          height={compactMode ? 600 : 900}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          className={`apple-pencil-canvas w-full ${
+            compactMode ? 'h-[360px] sm:h-[420px]' : 'h-full min-h-[580px]'
+          } cursor-crosshair block`}
+        />
+      </div>
+
+      {/* Export button */}
+      <button
+        type="button"
+        onClick={handleDownloadPNG}
+        title="Exportar anotação como PNG"
+        className="absolute top-4 right-4 z-10 p-2.5 bg-white/90 hover:bg-white border-2 border-[#E5E5E5] hover:border-[#1CB0F6] rounded-xl shadow-xs text-[#777777] hover:text-[#1CB0F6] cursor-pointer transition"
+      >
+        <Download className="w-4 h-4" />
+      </button>
+
+      {/* Floating Pencil Dock (Single Draggable Palette) */}
+      <FloatingPencilDock
+        tool={tool}
+        onChangeTool={setTool}
+        inkColor={inkColor}
+        onChangeInkColor={setInkColor}
+        highlightColor={highlightColor}
+        onChangeHighlightColor={setHighlightColor}
+        strokeWidth={strokeWidth}
+        onChangeStrokeWidth={setStrokeWidth}
+        onUndo={handleUndo}
+        onClear={handleClearCanvas}
+        strictPencilOnly={strictPencilOnly}
+        onToggleStrictPencil={() => setStrictPencilOnly((s) => !s)}
+        canUndo={undoStack.length > 0}
+      />
+    </div>
+  );
+};
+
+interface IPadStudioViewProps {
+  profile: UserStudyProfile;
+  onUpdateProfile: (next: UserStudyProfile) => void;
+  onNavigate: (view: AppViewId, microtopicId?: string) => void;
+  devicePref?: DeviceModePreference;
+  onChangeDevicePref?: (p: DeviceModePreference) => void;
+  onEarnGems?: (gems: number, reason: string) => void;
+}
+
+export const IPadStudioView: React.FC<IPadStudioViewProps> = ({
+  profile,
+  onUpdateProfile,
+  onNavigate,
+  onEarnGems,
+}) => {
+  const [selectedTopicId, setSelectedTopicId] = useState(
+    profile.selectedMicrotopicId
+  );
+  const [paperTemplate, setPaperTemplate] =
+    useState<PaperTemplateId>('eng-grid');
+  const [ollamaDrawerOpen, setOllamaDrawerOpen] = useState(false);
+  const [ollamaOnline, setOllamaOnline] = useState(false);
+  const [installedModels, setInstalledModels] = useState<OllamaModelInfo[]>([]);
+  const [ollamaCfg, setOllamaCfg] = useState<OllamaConfig>(() =>
+    loadOllamaConfig()
+  );
+
+  const [writtenNotes, setWrittenNotes] = useState('');
+  const [customQuestion, setCustomQuestion] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResponse, setAiResponse] = useState<OllamaFeedbackResponse | null>(
+    null
+  );
+
+  const microtopic = useMemo(
+    () =>
+      ALL_MICROTOPICS.find((m) => m.id === selectedTopicId) ??
+      ALL_MICROTOPICS[0],
+    [selectedTopicId]
+  );
+
+  // Probe Ollama server on mount
+  useEffect(() => {
+    let mounted = true;
+    probeOllamaServer(ollamaCfg.baseUrl).then((res) => {
+      if (!mounted) return;
+      setOllamaOnline(res.online);
+      setInstalledModels(res.models);
+      if (res.online && res.resolvedUrl && res.resolvedUrl !== ollamaCfg.baseUrl) {
+        const nextCfg = { ...ollamaCfg, baseUrl: res.resolvedUrl };
+        setOllamaCfg(nextCfg);
+        saveOllamaConfig(nextCfg);
+      }
     });
-  };
+    return () => {
+      mounted = false;
+    };
+  }, [ollamaCfg.baseUrl]);
 
   const handleRunOllamaFeedback = async (
     mode:
@@ -362,622 +419,224 @@ export const ApplePencilNotebookCanvas: React.FC<
       | 'study-diagnostic'
   ) => {
     setAiLoading(true);
-    const canvas = canvasRef.current;
-    const dataUrl = canvas ? canvas.toDataURL('image/png') : undefined;
+    setAiResponse(null);
 
-    const result = await requestStudyAndSummaryFeedback({
-      config: ollamaCfg,
-      microtopic,
-      progress: mtProgress,
-      promptMode: mode,
-      customUserQuestion: customPrompt.trim() || undefined,
-      writtenNotes: mtProgress?.notes,
-      canvasDataUrl: dataUrl,
-      canvasStrokeCount: strokeCount,
-    });
+    let canvasDataUrl: string | undefined;
+    try {
+      canvasDataUrl =
+        localStorage.getItem(`${CANVAS_STORAGE_PREFIX}${microtopic.id}`) ||
+        undefined;
+    } catch {
+      // ignore
+    }
 
-    setAiResponse(result);
-    setAiLoading(false);
-
-    if (onEarnGems) {
-      onEarnGems(
-        30,
-        `🎨 Resumo / Estudo de ${microtopic.code} analisado pelo Tutor IA (+30 💎)`
-      );
+    try {
+      const resp = await requestStudyAndSummaryFeedback({
+        config: ollamaCfg,
+        microtopic,
+        progress: profile.microtopics[microtopic.id],
+        promptMode: mode,
+        customUserQuestion: customQuestion,
+        writtenNotes,
+        canvasDataUrl,
+        canvasStrokeCount: canvasDataUrl ? 20 : 0,
+      });
+      setAiResponse(resp);
+      onEarnGems?.(30, `Feedback do Tutor IA em ${microtopic.code}`);
+    } catch {
+      // fallback
+    } finally {
+      setAiLoading(false);
     }
   };
 
-  const paperBgStyle: React.CSSProperties =
-    paperTemplate === 'dot-grid'
-      ? {
-          backgroundColor: '#FFFDF9',
-          backgroundImage: 'radial-gradient(#CBD5E1 1.25px, transparent 1.25px)',
-          backgroundSize: '20px 20px',
-        }
-      : paperTemplate === 'eng-grid'
-        ? {
-            backgroundColor: '#FBFDFB',
-            backgroundImage:
-              'linear-gradient(to right, rgba(16, 185, 129, 0.14) 1px, transparent 1px), linear-gradient(to bottom, rgba(16, 185, 129, 0.14) 1px, transparent 1px)',
-            backgroundSize: '22px 22px',
-          }
-        : paperTemplate === 'cornell'
-          ? {
-              backgroundColor: '#FFFDF7',
-              backgroundImage:
-                'linear-gradient(to bottom, rgba(148, 163, 184, 0.25) 1px, transparent 1px)',
-              backgroundSize: '100% 28px',
-            }
-          : paperTemplate === 'kirby-pink'
-            ? {
-                backgroundColor: '#FFF5F7',
-                backgroundImage:
-                  'radial-gradient(rgba(232, 111, 136, 0.25) 1.25px, transparent 1.25px)',
-                backgroundSize: '20px 20px',
-              }
-            : {
-                backgroundColor: '#FFFFFF',
-              };
-
   return (
-    <div className="space-y-4">
-      {/* Apple Pencil Toolbar */}
-      <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3.5 space-y-3 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Tool Buttons */}
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setTool('pen')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border cursor-pointer ${
-                tool === 'pen'
-                  ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink-deep)]'
-                  : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)]'
-              }`}
-            >
-              <PenTool className="w-3.5 h-3.5" />
-              <span>Caneta Apple Pencil</span>
-            </button>
+    <div className="w-full h-[calc(100vh-60px)] bg-white flex flex-col p-4 select-none relative">
+      {/* =====================================================================
+          TOP MINIMAL BAR (Pills for microtopic, paper template and AI tutor)
+          ===================================================================== */}
+      <header className="h-12 flex items-center justify-between gap-3 mb-3 shrink-0">
+        {/* Left Pill: Back to Trilha + Topic Selector */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onNavigate('dashboard')}
+            className="h-10 px-3.5 bg-white border-2 border-[#E5E5E5] hover:border-[#AFAFAF] rounded-2xl flex items-center gap-1.5 font-[var(--font-display)] font-extrabold text-xs text-[#3C3C3C] cursor-pointer transition"
+          >
+            <span>‹ Voltar</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => setTool('highlighter')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border cursor-pointer ${
-                tool === 'highlighter'
-                  ? 'bg-amber-400 text-amber-950 border-amber-500'
-                  : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)]'
-              }`}
-            >
-              <Highlighter className="w-3.5 h-3.5" />
-              <span>Marca-Texto</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTool('eraser')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border cursor-pointer ${
-                tool === 'eraser'
-                  ? 'bg-slate-700 text-white border-slate-900'
-                  : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)]'
-              }`}
-            >
-              <Eraser className="w-3.5 h-3.5" />
-              <span>Borracha</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleUndo}
-              disabled={undoStack.length === 0}
-              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] disabled:opacity-40 cursor-pointer flex items-center gap-1"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Desfazer</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleClearCanvas}
-              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 cursor-pointer flex items-center gap-1"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Limpar</span>
-            </button>
-          </div>
-
-          {/* Paper Template & Export */}
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <select
-              aria-label="Tipo de Folha do Caderno"
-              value={paperTemplate}
-              onChange={(e) =>
-                setPaperTemplate(e.target.value as PaperTemplateId)
-              }
-              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
-            >
-              <option value="eng-grid">📐 Papel Quadriculado Engenharia</option>
-              <option value="dot-grid">⚫ Papel Pontilhado (GoodNotes)</option>
-              <option value="cornell">📝 Pautado Cornell Notes</option>
-              <option value="kirby-pink">🌸 Folha Rosa Kirby</option>
-              <option value="blank">📄 Folha Branca Lisa</option>
-            </select>
-
-            <label className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] cursor-pointer flex items-center gap-1">
-              <ImageIcon className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
-              <span>Importar Print/Foto</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleUploadSummaryImage}
-                className="hidden"
-              />
-            </label>
-
-            <button
-              type="button"
-              onClick={handleDownloadPNG}
-              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] cursor-pointer flex items-center gap-1"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Salvar PNG</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Color Swatches, Stroke Thickness & Palm Rejection */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-bold text-[var(--text-secondary)]">
-              Cor:
-            </span>
-            {(tool === 'highlighter' ? HIGHLIGHT_COLORS : INK_COLORS).map(
-              (c) => {
-                const selected =
-                  tool === 'highlighter'
-                    ? highlightColor === c.id
-                    : inkColor === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    title={c.label}
-                    onClick={() =>
-                      tool === 'highlighter'
-                        ? setHighlightColor(c.id)
-                        : setInkColor(c.id)
-                    }
-                    style={{ backgroundColor: c.id }}
-                    className={`w-6 h-6 rounded-full border-2 cursor-pointer transition ${
-                      selected
-                        ? 'border-[var(--text-primary)] scale-115 ring-2 ring-[var(--kirby-pink)]'
-                        : 'border-white shadow-2xs'
-                    }`}
-                  />
-                );
-              }
-            )}
-
-            <span className="text-[11px] font-bold text-[var(--text-secondary)] ml-2">
-              Traço:
-            </span>
-            {[2, 3.5, 5.5].map((w) => (
-              <button
-                key={w}
-                type="button"
-                onClick={() => setStrokeWidth(w)}
-                className={`px-2 py-0.5 rounded-lg text-[11px] font-mono border cursor-pointer ${
-                  strokeWidth === w
-                    ? 'bg-[var(--kirby-pink-soft)] border-[var(--kirby-pink)] font-bold'
-                    : 'bg-white border-[var(--border-subtle)]'
-                }`}
-              >
-                {w === 2 ? 'Fino' : w === 3.5 ? 'Médio' : 'Forte'}
-              </button>
+          <select
+            value={selectedTopicId}
+            onChange={(e) => setSelectedTopicId(e.target.value)}
+            className="h-10 px-3 bg-[#F7F7F7] border-2 border-[#E5E5E5] rounded-2xl font-[var(--font-display)] font-bold text-xs text-[#3C3C3C] cursor-pointer"
+          >
+            {ALL_MICROTOPICS.map((mt) => (
+              <option key={mt.id} value={mt.id}>
+                {mt.code} - {mt.title}
+              </option>
             ))}
-          </div>
-
-          <div className="flex items-center gap-3 text-[11px]">
-            <label className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-secondary)] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={strictPencilOnly}
-                onChange={(e) => setStrictPencilOnly(e.target.checked)}
-                className="rounded accent-[var(--kirby-pink)]"
-              />
-              <span>✋ Rejeição de Palma (Só Apple Pencil risca)</span>
-            </label>
-            <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
-              Entrada: {lastPointerDetected === 'pen' ? '✏️ Apple Pencil' : lastPointerDetected === 'touch' ? '👆 Toque' : '🖱️ Mouse'} • Pressão: {lastPressure}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Interactive High-DPI Apple Pencil Canvas Sheet */}
-      <div
-        style={paperBgStyle}
-        className="relative rounded-2xl border-2 border-[var(--border-strong)] overflow-hidden shadow-inner"
-      >
-        {/* Sheet Header Watermark */}
-        <div className="px-4 py-2 bg-white/80 border-b border-[var(--border-subtle)] flex items-center justify-between text-xs">
-          <span className="font-bold text-[var(--text-primary)]">
-            📓 Caderno iPad da Thaisa • {microtopic.code} — {microtopic.title}
-          </span>
-          <span className="font-mono text-[11px] text-[var(--text-muted)]">
-            {strokeCount} traços salvos automaticamente
-          </span>
+          </select>
         </div>
 
-        {paperTemplate === 'cornell' && (
-          <div className="pointer-events-none absolute top-9 bottom-0 left-[26%] border-l-2 border-rose-300/70" />
-        )}
+        {/* Right Pill: Paper Template & Ollama Tutor Button */}
+        <div className="flex items-center gap-2">
+          <select
+            value={paperTemplate}
+            onChange={(e) => setPaperTemplate(e.target.value as PaperTemplateId)}
+            className="h-10 px-3 bg-white border-2 border-[#E5E5E5] rounded-2xl font-[var(--font-display)] font-bold text-xs text-[#3C3C3C] cursor-pointer hidden sm:block"
+          >
+            <option value="eng-grid">📐 Quadriculado 5mm</option>
+            <option value="dot-grid">⚫ Pontilhado GoodNotes</option>
+            <option value="cornell">📝 Cornell Notes</option>
+            <option value="kirby-pink">🌸 Rosa Kirby</option>
+            <option value="blank">📄 Folha Branca</option>
+          </select>
 
-        <canvas
-          ref={canvasRef}
-          width={1200}
-          height={compactMode ? 520 : 680}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          className={`apple-pencil-canvas w-full ${
-            compactMode ? 'h-[340px] sm:h-[420px]' : 'h-[440px] sm:h-[560px]'
-          } cursor-crosshair block`}
+          {/* Tutor IA Button with Silent 8px Status Dot */}
+          <button
+            type="button"
+            onClick={() => setOllamaDrawerOpen(true)}
+            title="Abrir Tutor IA Ollama (Visão de Resumos do iPad)"
+            className="h-10 px-3.5 bg-[#DDF4FF] border-2 border-[#1CB0F6] text-[#042C60] rounded-2xl flex items-center gap-2 font-[var(--font-display)] font-extrabold text-xs cursor-pointer transition active:translate-y-0.5"
+          >
+            <span
+              className={`w-2.5 h-2.5 rounded-full ${
+                ollamaOnline ? 'bg-[#58CC02]' : 'bg-[#FF9600]'
+              }`}
+            />
+            <Bot className="w-4 h-4 text-[#1CB0F6]" />
+            <span className="hidden sm:inline">Tutor IA</span>
+          </button>
+        </div>
+      </header>
+
+      {/* =====================================================================
+          MAIN FULLSCREEN 240Hz CANVAS (90%+ VIEWPORT)
+          ===================================================================== */}
+      <div className="flex-1 w-full min-h-0">
+        <ApplePencilNotebookCanvas
+          microtopic={microtopic}
+          profile={profile}
+          onUpdateProfile={onUpdateProfile}
+          onEarnGems={onEarnGems}
+          paperTemplate={paperTemplate}
         />
       </div>
 
-      {/* Written Summary Box + Ollama Multimodal AI Mentor Panel */}
-      <div className="rounded-2xl bg-[var(--bg-surface)] border-2 border-violet-300 p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-violet-100 border border-violet-300 flex items-center justify-center shrink-0">
-              <KirbyMascot ability="doctor" size={42} />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-kirby font-bold text-base text-[var(--text-primary)]">
-                  🤖 Tutor IA Ollama (LLM & Visão de Resumos do iPad)
-                </span>
-                <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                    ollamaOnline
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                      : 'bg-amber-50 text-amber-800 border-amber-300'
-                  }`}
-                >
-                  {ollamaOnline
-                    ? `🟢 Ollama Local Ativo (${installedModels.length} modelos)`
-                    : '✨ Motor Pedagógico Integrado Pronto (Offline-Ready)'}
-                </span>
+      {/* =====================================================================
+          SLIDE-OVER DRAWER: TUTOR IA OLLAMA (380px)
+          ===================================================================== */}
+      {ollamaDrawerOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex justify-end">
+          <div className="bg-white w-full max-w-md h-full p-6 space-y-5 shadow-2xl overflow-y-auto select-none">
+            <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3">
+              <div className="flex items-center gap-2">
+                <KirbyMascot ability="doctor" size={32} />
+                <div>
+                  <h3 className="font-[var(--font-display)] font-extrabold text-lg text-[#3C3C3C]">
+                    Tutor IA de Engenharia
+                  </h3>
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        ollamaOnline ? 'bg-[#58CC02]' : 'bg-[#FF9600]'
+                      }`}
+                    />
+                    <span className="text-[#777777]">
+                      {ollamaOnline
+                        ? `Ollama Ativo (${installedModels.length} modelos)`
+                        : 'Motor Offline Integrado'}
+                    </span>
+                  </div>
+                </div>
               </div>
-              <p className="text-xs text-[var(--text-secondary)]">
-                O Tutor IA lê o seu <strong>desenho/resumo feito com Apple Pencil</strong>, suas anotações e o seu histórico em <strong>{microtopic.code}</strong> para devolver feedback na hora!
-              </p>
-            </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => setShowOllamaSettings((s) => !s)}
-            className="px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-bold flex items-center gap-1.5 cursor-pointer self-start"
-          >
-            <Settings className="w-3.5 h-3.5" />
-            <span>Configurar Ollama</span>
-          </button>
-        </div>
-
-        {/* Ollama Connection Settings Drawer */}
-        {showOllamaSettings && (
-          <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-3 text-xs">
-            <div className="font-bold text-[var(--text-primary)]">
-              ⚙️ Configuração do Servidor Ollama (PC Local ou Rede Wi-Fi para o iPad)
-            </div>
-            <p className="text-[var(--text-secondary)]">
-              Para usar o Ollama rodando no PC enquanto a Thaisa estuda no iPad, inicie o Ollama com{' '}
-              <code>OLLAMA_HOST=0.0.0.0:11434 OLLAMA_ORIGINS="*" ollama serve</code> e coloque o IP do PC abaixo:
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block font-bold mb-1">URL do Ollama</label>
-                <input
-                  type="text"
-                  value={ollamaCfg.baseUrl}
-                  onChange={(e) => {
-                    const next = { ...ollamaCfg, baseUrl: e.target.value };
-                    setOllamaCfg(next);
-                    saveOllamaConfig(next);
-                  }}
-                  placeholder="http://localhost:11434"
-                  className="w-full px-3 py-1.5 rounded-lg bg-white border border-[var(--border-subtle)]"
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Modelo de Texto (LLM)</label>
-                <input
-                  type="text"
-                  value={ollamaCfg.preferredTextModel}
-                  onChange={(e) => {
-                    const next = {
-                      ...ollamaCfg,
-                      preferredTextModel: e.target.value,
-                    };
-                    setOllamaCfg(next);
-                    saveOllamaConfig(next);
-                  }}
-                  placeholder="llama3.2 ou qwen2.5"
-                  className="w-full px-3 py-1.5 rounded-lg bg-white border border-[var(--border-subtle)]"
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">
-                  Modelo Vision (Lê Desenhos do iPad)
-                </label>
-                <input
-                  type="text"
-                  value={ollamaCfg.preferredVisionModel}
-                  onChange={(e) => {
-                    const next = {
-                      ...ollamaCfg,
-                      preferredVisionModel: e.target.value,
-                    };
-                    setOllamaCfg(next);
-                    saveOllamaConfig(next);
-                  }}
-                  placeholder="llama3.2-vision ou qwen2.5-vl"
-                  className="w-full px-3 py-1.5 rounded-lg bg-white border border-[var(--border-subtle)]"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end">
               <button
                 type="button"
-                onClick={async () => {
-                  const res = await probeOllamaServer(ollamaCfg.baseUrl);
-                  setOllamaOnline(res.online);
-                  setInstalledModels(res.models);
-                }}
-                className="px-3 py-1.5 rounded-lg bg-violet-600 text-white font-bold flex items-center gap-1 cursor-pointer"
+                onClick={() => setOllamaDrawerOpen(false)}
+                className="text-[#777777] hover:text-[#3C3C3C] cursor-pointer"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Testar Conexão Ollama</span>
+                <X className="w-5 h-5" />
               </button>
             </div>
-          </div>
-        )}
 
-        {/* Quick Notes + Custom Question Input */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-bold text-[var(--text-primary)] mb-1">
-              📝 Resumo Escrito / Palavras-Chave ({microtopic.code}):
-            </label>
-            <textarea
-              rows={2}
-              value={mtProgress?.notes ?? ''}
-              onChange={(e) => handleUpdateNotesText(e.target.value)}
-              placeholder="Escreva ou use o Scribble do Apple Pencil aqui com os pontos principais do seu resumo..."
-              className="w-full p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs"
-            />
-          </div>
+            {/* Microtopic context */}
+            <div className="p-3 bg-[#F7F7F7] rounded-xl border border-[#E5E5E5] text-xs space-y-1">
+              <span className="font-mono font-bold text-[#777777]">{microtopic.code}</span>
+              <div className="font-bold text-[#3C3C3C]">{microtopic.title}</div>
+            </div>
 
-          <div>
-            <label className="block text-xs font-bold text-[var(--text-primary)] mb-1">
-              💬 Pergunta específica para o Tutor IA (opcional):
-            </label>
-            <div className="flex gap-2">
+            {/* Notes input */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-[var(--font-display)] font-extrabold uppercase text-[#777777] tracking-wider block">
+                Suas Anotações / Dúvida:
+              </label>
+              <textarea
+                value={writtenNotes}
+                onChange={(e) => setWrittenNotes(e.target.value)}
+                placeholder="Ex: Desenhei o ciclo Rankine e o diagrama T-s na lousa. As hipóteses estão corretas?"
+                rows={3}
+                className="w-full text-xs font-[var(--font-sans)] p-3 border-2 border-[#E5E5E5] rounded-xl focus:border-[#1CB0F6] focus:outline-none"
+              />
+            </div>
+
+            {/* Custom Question input */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-[var(--font-display)] font-extrabold uppercase text-[#777777] tracking-wider block">
+                Pergunta Específica ao Tutor:
+              </label>
               <input
                 type="text"
-                value={customPrompt}
-                onChange={(e) => setCustomPrompt(e.target.value)}
-                placeholder="Ex: Esqueci alguma fórmula importante no meu resumo?"
-                className="flex-1 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs"
+                value={customQuestion}
+                onChange={(e) => setCustomQuestion(e.target.value)}
+                placeholder="Ex: Qual a fórmula da eficiência isentrópica?"
+                className="w-full text-xs font-[var(--font-sans)] p-2.5 border-2 border-[#E5E5E5] rounded-xl focus:border-[#1CB0F6] focus:outline-none"
               />
-              <button
-                type="button"
+            </div>
+
+            {/* Action Buttons */}
+            <div className="grid grid-cols-2 gap-2">
+              <DuoButton
+                variant="instructive"
+                size="sm"
                 disabled={aiLoading}
                 onClick={() => handleRunOllamaFeedback('analyze-ipad-summary')}
-                className="duo-btn-3d px-3.5 py-2 rounded-xl bg-violet-600 border-violet-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
               >
-                <Send className="w-3.5 h-3.5" />
-                <span>Enviar</span>
-              </button>
+                {aiLoading ? 'Analisando...' : 'Analisar Lousa'}
+              </DuoButton>
+
+              <DuoButton
+                variant="info"
+                size="sm"
+                disabled={aiLoading}
+                onClick={() => handleRunOllamaFeedback('explain-from-zero')}
+              >
+                Explicar do Zero
+              </DuoButton>
             </div>
-          </div>
-        </div>
 
-        {/* 4 Action Buttons for Ollama Study & Summary Absorption */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <button
-            type="button"
-            disabled={aiLoading}
-            onClick={() => handleRunOllamaFeedback('analyze-ipad-summary')}
-            className="duo-btn-3d p-3 rounded-xl bg-violet-600 border-violet-800 text-white text-left text-xs font-bold cursor-pointer"
-          >
-            <div>🎨 Avaliar Meu Resumo do iPad</div>
-            <div className="text-[10px] font-normal opacity-90 mt-0.5">
-              Absorve o desenho + notas e dá feedback (+30 💎)
-            </div>
-          </button>
+            {/* AI Response Display */}
+            {aiResponse && (
+              <div className="p-4 rounded-xl bg-[#F7F7F7] border-2 border-[#1CB0F6] space-y-3">
+                <div className="flex items-center justify-between text-xs font-bold border-b border-[#E5E5E5] pb-2">
+                  <span className="text-[#042C60]">Feedback ({aiResponse.modelUsed})</span>
+                  <span className="text-[#58A700]">+30 💎</span>
+                </div>
 
-          <button
-            type="button"
-            disabled={aiLoading}
-            onClick={() => handleRunOllamaFeedback('explain-from-zero')}
-            className="duo-btn-3d p-3 rounded-xl bg-[var(--kirby-pink)] border-[var(--kirby-pink-deep)] text-white text-left text-xs font-bold cursor-pointer"
-          >
-            <div>🌱 Me Explique do Absoluto Zero</div>
-            <div className="text-[10px] font-normal opacity-90 mt-0.5">
-              Linguagem amigável + analogia simples
-            </div>
-          </button>
+                <div className="text-xs sm:text-sm font-[var(--font-sans)] text-[#3C3C3C] leading-relaxed">
+                  <MathMarkdown text={aiResponse.markdownFeedback} />
+                </div>
 
-          <button
-            type="button"
-            disabled={aiLoading}
-            onClick={() => handleRunOllamaFeedback('worked-example-coach')}
-            className="duo-btn-3d p-3 rounded-xl bg-amber-500 border-amber-700 text-white text-left text-xs font-bold cursor-pointer"
-          >
-            <div>📖 Exemplo Passo a Passo</div>
-            <div className="text-[10px] font-normal opacity-90 mt-0.5">
-              Como montar a conta no papel sem errar
-            </div>
-          </button>
-
-          <button
-            type="button"
-            disabled={aiLoading}
-            onClick={() => handleRunOllamaFeedback('study-diagnostic')}
-            className="duo-btn-3d p-3 rounded-xl bg-emerald-600 border-emerald-800 text-white text-left text-xs font-bold cursor-pointer"
-          >
-            <div>🧠 Diagnóstico dos Meus Estudos</div>
-            <div className="text-[10px] font-normal opacity-90 mt-0.5">
-              Plano de 20 min baseado nos seus acertos/erros
-            </div>
-          </button>
-        </div>
-
-        {aiLoading && (
-          <div className="p-4 rounded-xl bg-violet-50 border border-violet-200 text-xs font-bold text-violet-900 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 animate-spin" />
-            <span>
-              O Tutor Kirby (Ollama) está absorvendo seu resumo do iPad e preparando o feedback...
-            </span>
-          </div>
-        )}
-
-        {aiResponse && !aiLoading && (
-          <div className="p-4 sm:p-5 rounded-2xl bg-white border-2 border-violet-300 space-y-3 shadow-xs">
-            <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-violet-900">
-                <Bot className="w-4 h-4 text-violet-600" />
-                <span>Feedback do Tutor IA • {aiResponse.modelUsed}</span>
+                <div className="p-2.5 bg-white rounded-lg border border-[#E5E5E5] text-xs text-[#777777]">
+                  <span className="font-bold text-[#3C3C3C]">Próximo Passo: </span>
+                  <span>{aiResponse.suggestedNextStep}</span>
+                </div>
               </div>
-              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
-                +30 💎 Gemas Ganhas!
-              </span>
-            </div>
-
-            <div className="prose prose-sm max-w-none text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed">
-              <MathMarkdown text={aiResponse.markdownFeedback} />
-            </div>
-
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-950 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>Próximo passo sugerido: {aiResponse.suggestedNextStep}</span>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-};
-
-interface IPadStudioViewProps {
-  profile: UserStudyProfile;
-  onUpdateProfile: (next: UserStudyProfile) => void;
-  deviceMode: 'ipad' | 'pc';
-  devicePref: DeviceModePreference;
-  onChangeDevicePref: (pref: DeviceModePreference) => void;
-  onEarnGems: (gems: number, reason: string) => void;
-}
-
-export const IPadStudioView: React.FC<IPadStudioViewProps> = ({
-  profile,
-  onUpdateProfile,
-  deviceMode,
-  devicePref,
-  onChangeDevicePref,
-  onEarnGems,
-}) => {
-  const selectedMt =
-    ALL_MICROTOPICS.find((m) => m.id === profile.selectedMicrotopicId) ??
-    ALL_MICROTOPICS[0];
-
-  return (
-    <div className="space-y-6">
-      {/* Studio Banner & Device Adaptation Switcher */}
-      <section className="dream-card p-5 sm:p-6 bg-gradient-to-br from-violet-50/80 via-pink-50/60 to-sky-50/70 border-2 border-[var(--border-strong)] space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-100 text-violet-900 border border-violet-300 text-xs font-bold">
-              <Tablet className="w-3.5 h-3.5" />
-              <span>
-                ESTÚDIO IPAD + APPLE PENCIL & TUTOR OLLAMA ({deviceMode === 'ipad' ? 'MODO IPAD ATIVO 📱✏️' : 'MODO PC DESKTOP 🖥️'})
-              </span>
-            </div>
-            <h1 className="font-kirby text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">
-              Caderno Digital Apple Pencil & IA de Resumos
-            </h1>
-            <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-2xl">
-              Use e abuse do seu <strong>iPad e Apple Pencil</strong> para desenhar esquemas, fazer resumos coloridos e resolver contas em folha quadriculada ou pontilhada. Depois, clique em <strong>Avaliar Meu Resumo</strong> para o <strong>Ollama</strong> absorver seus estudos e devolver um feedback completo!
-            </p>
-          </div>
-
-          {/* Device Mode Adaptive Switcher */}
-          <div className="rounded-2xl bg-white border border-[var(--border-subtle)] p-3 space-y-1.5 shrink-0">
-            <div className="text-[11px] font-bold text-[var(--text-secondary)]">
-              Adaptação de Dispositivo (iPad vs PC):
-            </div>
-            <div className="flex items-center gap-1.5">
-              {(
-                [
-                  { id: 'auto', label: '✨ Auto-Detectar' },
-                  { id: 'ipad', label: '📱✏️ Modo iPad + Pencil' },
-                  { id: 'pc', label: '🖥️ Modo PC' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => onChangeDevicePref(opt.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
-                    devicePref === opt.id
-                      ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink-deep)]'
-                      : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            )}
           </div>
         </div>
-
-        {/* Microtopic Selector for the Notebook */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[var(--border-subtle)]">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <span className="text-xs font-bold text-[var(--text-primary)]">
-              📚 Caderno da Matéria:
-            </span>
-            <select
-              aria-label="Selecionar matéria do caderno iPad"
-              value={selectedMt.id}
-              onChange={(e) =>
-                onUpdateProfile({
-                  ...profile,
-                  selectedMicrotopicId: e.target.value,
-                })
-              }
-              className="px-3 py-2 rounded-xl bg-white border border-[var(--border-strong)] text-xs sm:text-sm font-bold text-[var(--text-primary)]"
-            >
-              {ALL_MICROTOPICS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.code} — {m.title} ({m.unipOrigin})
-                </option>
-              ))}
-            </select>
-            <CopyAbilityBadge ability={selectedMt.copyAbility} showLabel />
-          </div>
-        </div>
-      </section>
-
-      {/* Main Apple Pencil Canvas + Ollama Tutor */}
-      <ApplePencilNotebookCanvas
-        microtopic={selectedMt}
-        profile={profile}
-        onUpdateProfile={onUpdateProfile}
-        onEarnGems={onEarnGems}
-      />
+      )}
     </div>
   );
 };

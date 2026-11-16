@@ -1,5 +1,100 @@
 @import "tailwindcss";
 
+@theme {
+  --color-sml-canvas: #ffffff;
+  --color-sml-subtle: #f7f7f7;
+  --color-sml-inset: #e5e5e5;
+  --color-sml-border: #e5e5e5;
+  --color-sml-border-strong: #afafaf;
+  --color-sml-ink: #3c3c3c;
+  --color-sml-ink-display: #042c60;
+  --color-sml-ink-muted: #777777;
+  --color-sml-ink-disabled: #afafaf;
+  --color-sml-instructive: #58cc02;
+  --color-sml-instructive-hover: #89e219;
+  --color-sml-instructive-deep: #58a700;
+  --color-sml-instructive-pale: #dbf8c5;
+  --color-sml-info: #1cb0f6;
+  --color-sml-info-deep: #1899d6;
+  --color-sml-info-pale: #ddf4ff;
+  --color-sml-critical: #ff4b4b;
+  --color-sml-critical-deep: #cc3b3b;
+  --color-sml-critical-pale: #ffdfe0;
+  --color-sml-streak: #ff9600;
+  --color-sml-streak-deep: #cc7a00;
+  --color-sml-mastery: #ffc800;
+  --color-sml-mastery-deep: #e5a400;
+  --color-sml-kirby-gem: #ce82ff;
+  --color-sml-kirby-gem-deep: #a560d4;
+  --color-sml-kirby-rose: #ff6fae;
+  --color-sml-kirby-rose-deep: #d94d8b;
+
+  --font-display: "Feather Bold", "Nunito", "Varela Round", "DIN Round Pro", system-ui, sans-serif;
+  --font-sans: "Inter", "Mona Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+
+  --radius-sml-sm: 12px;
+  --radius-sml-md: 16px;
+  --radius-sml-lg: 20px;
+  --radius-sml-pill: 9999px;
+}
+
+@layer components {
+  .sml-card {
+    background-color: var(--color-sml-canvas);
+    border: 2px solid var(--color-sml-border);
+    border-radius: var(--radius-sml-md);
+    padding: 16px;
+  }
+  .sml-card-tactile {
+    background-color: var(--color-sml-canvas);
+    border: 2px solid var(--color-sml-border);
+    border-bottom-width: 4px;
+    border-radius: var(--radius-sml-md);
+    padding: 16px;
+    transition: transform 180ms ease-out, border-color 180ms ease-out;
+  }
+  .sml-card-tactile:hover {
+    transform: translateY(-2px);
+    border-color: var(--color-sml-border-strong);
+  }
+  .sml-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 14px 24px;
+    border-radius: var(--radius-sml-md);
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    transition: transform 180ms ease-out, background-color 180ms ease-out, border-color 180ms ease-out;
+    cursor: pointer;
+    user-select: none;
+  }
+  .sml-btn:active:not(:disabled) {
+    transform: translateY(4px);
+    border-bottom-width: 0px;
+    margin-bottom: 4px;
+  }
+  .sml-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(28, 176, 246, 0.2);
+  }
+  .sml-katex-block {
+    background-color: var(--color-sml-subtle);
+    border-left: 4px solid var(--color-sml-info);
+    border-radius: var(--radius-sml-sm);
+    padding: 16px 20px;
+    margin: 20px 0;
+    overflow-x: auto;
+  }
+}
+
 :root,
 [data-theme="popstar"] {
   /* Popstar Cream — Inspired by Official Kirby Portal (kirby.jp) & 3DS Home Theme */

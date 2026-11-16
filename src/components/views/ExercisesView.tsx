@@ -1,53 +1,37 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  AlertCircle,
-  BookMarked,
-  BookOpen,
-  Bookmark,
-  CheckCircle2,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  Clock,
-  HelpCircle,
-  PenLine,
-  Save,
-  Scissors,
-  ShieldAlert,
-  Tag,
+  Brain,
+  RotateCcw,
+  Swords,
   X,
-  XCircle,
+  Zap,
 } from 'lucide-react';
 import {
+  ALL_FLASHCARDS,
   ALL_MICROTOPICS,
   ALL_QUESTIONS,
   getMicrotopicsForTrack,
 } from '../../data/curriculum';
-import {
-  getEquationDerivation,
-  getVerifiedSourcesForTopic,
-} from '../../data/equationDerivationsAndSources';
-import {
-  getEnfase25SubjectForMicrotopic,
-  PETROBRAS_ENFASE25_SUBJECTS,
-} from '../../data/petrobrasEnfase25Catalog';
-import { classifyEngineerLevel } from '../../engine/psychometrics';
-import {
-  applyErrorTagToLastAttempt,
-  loadErrorNotebookIds,
-  loadSavedExerciseSession,
-  recordQuestionAttempt,
-  saveErrorNotebookIds,
-  saveExerciseSession,
-} from '../../utils/storage';
 import type {
   ErrorCategory,
-  ExamBoard,
   ExerciseQuestion,
   UserStudyProfile,
 } from '../../types/study';
-import { MathBlock, MathMarkdown } from '../MathMarkdown';
+import {
+  applyErrorTagToLastAttempt,
+  loadErrorNotebookIds,
+  recordQuestionAttempt,
+} from '../../utils/storage';
+import { MathMarkdown } from '../MathMarkdown';
+import { ChoiceTile } from '../ui/ChoiceTile';
+import { DuoButton } from '../ui/DuoButton';
+import { DuoCard } from '../ui/DuoCard';
+import { DuoProgressBar } from '../ui/DuoProgressBar';
+import {
+  FeedbackSheet,
+  type FeedbackSheetState,
+  type MetacognitiveErrorCause,
+} from '../ui/FeedbackSheet';
 import type { AppViewId } from './DashboardView';
 
 interface ExercisesViewProps {
@@ -58,1370 +42,762 @@ interface ExercisesViewProps {
   onEarnGems?: (gems: number, reason: string) => void;
 }
 
-type ExamCategoryFilter = 'all' | 'concurso' | 'vestibular' | 'europa';
-type DifficultyLadderFilter =
-  | 'basic-first'
-  | 'easy-only'
-  | 'mid-only'
-  | 'hard-only'
-  | 'all';
-
-const ERROR_TAGS: Array<{
-  id: ErrorCategory;
-  label: string;
-  desc: string;
-}> = [
-  {
-    id: 'conceptual',
-    label: 'Conceito / Modelo Físico',
-    desc: 'Dúvida na lei física ou hipótese da equação',
-  },
-  {
-    id: 'slip',
-    label: 'Cálculo / Unidade (SI)',
-    desc: 'Conceito certo, erro em álgebra, sinal ou potência de 10',
-  },
-  {
-    id: 'normative',
-    label: 'Critério de Norma',
-    desc: 'Detalhe de ASME VIII, API 610, NR-10, NR-13 ou NBR 5410',
-  },
-  {
-    id: 'trap',
-    label: 'Interpretação / Enunciado',
-    desc: 'Leitura apressada de condição ou exceção da banca',
-  },
-];
-
-const PAGE_WINDOW_SIZE = 30;
+type PracticeMode = 'lobby' | 'runner-questions' | 'runner-flashcards';
 
 export const ExercisesView: React.FC<ExercisesViewProps> = ({
   profile,
-  initialMicrotopicFilter = 'all',
+  initialMicrotopicFilter,
   onUpdateProfile,
+  onNavigate,
   onEarnGems,
 }) => {
-  const savedSession = useMemo(() => loadSavedExerciseSession(), []);
+  // Navigation mode: Lobby 2x2 or Zero-Chrome Runner
+  const [practiceMode, setPracticeMode] = useState<PracticeMode>('lobby');
 
-  const trackMicrotopics = useMemo(
+  // Lobby selections
+  const [selectedTopicId, setSelectedTopicId] = useState<string>(
+    initialMicrotopicFilter || profile.selectedMicrotopicId
+  );
+  const [difficultyFilter, setDifficultyFilter] = useState<
+    'basic-first' | 'easy-only' | 'mid-only' | 'hard-only' | 'all'
+  >('basic-first');
+  const [sessionBatchSize, setSessionBatchSize] = useState<number>(10);
+
+  // Active Runner State
+  const [currentQuestions, setCurrentQuestions] = useState<ExerciseQuestion[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [selectedOption, setSelectedOption] = useState<string | null>(null);
+  const [feedbackState, setFeedbackState] = useState<FeedbackSheetState>('idle');
+  const [selectedErrorCause, setSelectedErrorCause] =
+    useState<MetacognitiveErrorCause | null>(null);
+  const [solutionModalOpen, setSolutionModalOpen] = useState(false);
+
+  // Flashcards runner state
+  const [currentFlashcardIdx, setCurrentFlashcardIdx] = useState(0);
+  const [flashcardFlipped, setFlashcardFlipped] = useState(false);
+
+  // Candidate Topics
+  const candidateTopics = useMemo(
     () => getMicrotopicsForTrack(profile.activeTrack),
     [profile.activeTrack]
   );
 
-  const [courseFilter, setCourseFilter] = useState<string>('all');
-  const [showFilterDrawer, setShowFilterDrawer] = useState(false);
-
-  const [microtopicFilter, setMicrotopicFilter] = useState<string>(() => {
-    if (initialMicrotopicFilter && initialMicrotopicFilter !== 'all') {
-      return initialMicrotopicFilter;
-    }
-    return savedSession?.microtopicFilter ?? 'all';
-  });
-
-  const [categoryFilter, setCategoryFilter] = useState<ExamCategoryFilter>(
-    () => (savedSession?.categoryFilter as ExamCategoryFilter) ?? 'all'
-  );
-
-  const [difficultyLadder, setDifficultyLadder] =
-    useState<DifficultyLadderFilter>('basic-first');
-
-  const [boardFilter, setBoardFilter] = useState<
-    ExamBoard | 'all' | 'all_europe' | 'all_vestibular'
-  >(
+  const selectedTopic = useMemo(
     () =>
-      (savedSession?.boardFilter as
-        | ExamBoard
-        | 'all'
-        | 'all_europe'
-        | 'all_vestibular') ?? 'all'
+      ALL_MICROTOPICS.find((m) => m.id === selectedTopicId) ??
+      candidateTopics[0] ??
+      ALL_MICROTOPICS[0],
+    [selectedTopicId, candidateTopics]
   );
 
-  const [typeFilter, setTypeFilter] = useState<'all' | 'mcq5' | 'cebraspe_tf'>(
-    () => savedSession?.typeFilter ?? 'all'
-  );
-  const [onlyUnresolved, setOnlyUnresolved] = useState<boolean>(
-    () => savedSession?.onlyUnresolved ?? false
-  );
-  const [onlyErrorNotebook, setOnlyErrorNotebook] = useState<boolean>(false);
-  const [errorNotebookIds, setErrorNotebookIds] = useState<string[]>(() =>
-    loadErrorNotebookIds()
-  );
-  const [crossedOutMap, setCrossedOutMap] = useState<Record<number, boolean>>({});
-  const [tecBottomTab, setTecBottomTab] = useState<'comentario' | 'resumo' | 'fontes'>(
-    'comentario'
-  );
-  const [summaryModalOpen, setSummaryModalOpen] = useState(false);
-  const [openModalDerivKey, setOpenModalDerivKey] = useState<string | null>(null);
-  const [showScratchpad, setShowScratchpad] = useState(false);
-  const [scratchText, setScratchText] = useState<string>(
-    () => savedSession?.scratchText ?? ''
-  );
-  const [jumpInput, setJumpInput] = useState('');
-  const [lastSavedLabel, setLastSavedLabel] = useState<string>(
-    'Progresso salvo automaticamente'
-  );
+  // Filtered Questions Pool
+  const topicQuestions = useMemo(() => {
+    let pool = ALL_QUESTIONS.filter((q) => q.microtopicId === selectedTopic.id);
+    if (pool.length === 0) pool = ALL_QUESTIONS.slice(0, 50);
 
-  // Sync if user clicked a specific subject's "Questões" button from another view
-  useEffect(() => {
-    if (initialMicrotopicFilter && initialMicrotopicFilter !== 'all') {
-      setMicrotopicFilter(initialMicrotopicFilter);
-      setCurrentIdx(0);
+    if (difficultyFilter === 'basic-first') {
+      return [...pool].sort((a, b) => (a.irt?.b ?? 0) - (b.irt?.b ?? 0));
     }
-  }, [initialMicrotopicFilter]);
-
-  // Fast O(1) lookup map of last attempt status per questionId
-  const questionStatusMap = useMemo(() => {
-    const map = new Map<string, boolean>();
-    for (const mtProg of Object.values(profile.microtopics)) {
-      for (const r of mtProg.responses) {
-        map.set(r.questionId, r.correct);
-      }
+    if (difficultyFilter === 'easy-only') {
+      const easy = pool.filter((q) => (q.irt?.b ?? 0) <= -0.15);
+      return easy.length > 0 ? easy : pool.slice(0, 20);
     }
-    return map;
-  }, [profile.microtopics]);
-
-  const courseTopics = useMemo(() => {
-    if (courseFilter === 'all') return ALL_MICROTOPICS;
-    return ALL_MICROTOPICS.filter((m) => m.planetId === courseFilter);
-  }, [courseFilter]);
-
-  const filteredQuestions = useMemo(() => {
-    const validTrackIds = new Set(trackMicrotopics.map((m) => m.id));
-    const validCourseIds = new Set(courseTopics.map((m) => m.id));
-    const list = ALL_QUESTIONS.filter((q) => {
-      if (microtopicFilter === 'all') {
-        if (courseFilter !== 'all') {
-          if (!validCourseIds.has(q.microtopicId)) return false;
-        } else if (!validTrackIds.has(q.microtopicId)) {
-          return false;
-        }
-      } else if (q.microtopicId !== microtopicFilter) {
-        return false;
-      }
-
-      if (categoryFilter === 'vestibular') {
-        if (!q.board.startsWith('Vestibular')) return false;
-      } else if (categoryFilter === 'europa') {
-        if (!q.board.startsWith('Europa')) return false;
-      } else if (categoryFilter === 'concurso') {
-        if (q.board.startsWith('Vestibular') || q.board.startsWith('Europa')) {
-          return false;
-        }
-      }
-
-      if (boardFilter === 'all_europe') {
-        if (!q.board.startsWith('Europa')) return false;
-      } else if (boardFilter === 'all_vestibular') {
-        if (!q.board.startsWith('Vestibular')) return false;
-      } else if (boardFilter !== 'all' && q.board !== boardFilter) {
-        return false;
-      }
-
-      if (typeFilter !== 'all' && q.questionType !== typeFilter) return false;
-      if (onlyUnresolved) {
-        if (questionStatusMap.get(q.id) === true) return false;
-      }
-      if (onlyErrorNotebook) {
-        if (!errorNotebookIds.includes(q.id)) return false;
-      }
-
-      if (difficultyLadder === 'easy-only') {
-        if (q.irt.b > -0.15) return false;
-      } else if (difficultyLadder === 'mid-only') {
-        if (q.irt.b <= -0.15 || q.irt.b > 0.85) return false;
-      } else if (difficultyLadder === 'hard-only') {
-        if (q.irt.b <= 0.85) return false;
-      }
-
-      return true;
-    });
-
-    if (difficultyLadder === 'basic-first') {
-      return [...list].sort((a, b) => a.irt.b - b.irt.b);
-    }
-    return list;
-  }, [
-    trackMicrotopics,
-    courseTopics,
-    courseFilter,
-    microtopicFilter,
-    categoryFilter,
-    boardFilter,
-    typeFilter,
-    onlyUnresolved,
-    onlyErrorNotebook,
-    errorNotebookIds,
-    questionStatusMap,
-    difficultyLadder,
-  ]);
-
-  const [currentIdx, setCurrentIdx] = useState<number>(() => {
-    if (initialMicrotopicFilter && initialMicrotopicFilter !== 'all') {
-      return 0;
-    }
-    return savedSession?.currentIdx ?? 0;
-  });
-
-  const [selectedMcqIdx, setSelectedMcqIdx] = useState<number | null>(null);
-  const [selectedBool, setSelectedBool] = useState<boolean | null>(null);
-  const [wasGuess, setWasGuess] = useState(false);
-  const [elapsedSec, setElapsedSec] = useState(0);
-
-  const [submissionFeedback, setSubmissionFeedback] = useState<{
-    questionId: string;
-    correct: boolean;
-    deltaTheta: number;
-    deltaPKnown: number;
-    taggedCategory?: ErrorCategory;
-  } | null>(null);
-
-  const safeIdx =
-    filteredQuestions.length > 0
-      ? Math.min(currentIdx, filteredQuestions.length - 1)
-      : 0;
-
-  const currentQuestion: ExerciseQuestion | undefined =
-    filteredQuestions[safeIdx] ?? filteredQuestions[0];
-
-  // Auto-save current exercise session state on every change
-  useEffect(() => {
-    saveExerciseSession({
-      microtopicFilter,
-      boardFilter,
-      categoryFilter,
-      typeFilter,
-      onlyUnresolved,
-      currentIdx: safeIdx,
-      scratchText,
-      savedAtISO: new Date().toISOString(),
-    });
-  }, [
-    microtopicFilter,
-    boardFilter,
-    categoryFilter,
-    typeFilter,
-    onlyUnresolved,
-    safeIdx,
-    scratchText,
-  ]);
-
-  useEffect(() => {
-    if (
-      !currentQuestion ||
-      submissionFeedback?.questionId === currentQuestion.id
-    ) {
-      return;
-    }
-    const id = window.setInterval(() => {
-      setElapsedSec((s) => s + 1);
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [currentQuestion, submissionFeedback]);
-
-  const goToIndex = (nextIdx: number) => {
-    if (filteredQuestions.length === 0) return;
-    const bounded = Math.max(
-      0,
-      Math.min(filteredQuestions.length - 1, nextIdx)
-    );
-    setCurrentIdx(bounded);
-    setSelectedMcqIdx(null);
-    setSelectedBool(null);
-    setCrossedOutMap({});
-    setTecBottomTab('comentario');
-    setWasGuess(false);
-    setSubmissionFeedback(null);
-    setElapsedSec(0);
-  };
-
-  const handleToggleErrorNotebook = (qId: string) => {
-    const exists = errorNotebookIds.includes(qId);
-    const next = exists
-      ? errorNotebookIds.filter((id) => id !== qId)
-      : [...errorNotebookIds, qId];
-    setErrorNotebookIds(next);
-    saveErrorNotebookIds(next);
-  };
-
-  const handleToggleCrossOut = (optIdx: number) => {
-    if (isSubmittedForCurrent) return;
-    setCrossedOutMap((prev) => ({
-      ...prev,
-      [optIdx]: !prev[optIdx],
-    }));
-  };
-
-  const handleFilterResetIndex = () => {
-    setCurrentIdx(0);
-    setSelectedMcqIdx(null);
-    setSelectedBool(null);
-    setWasGuess(false);
-    setSubmissionFeedback(null);
-    setElapsedSec(0);
-  };
-
-  const handleSubmit = () => {
-    if (!currentQuestion) return;
-    const isMcq = currentQuestion.questionType === 'mcq5';
-    if (isMcq && selectedMcqIdx === null) return;
-    if (!isMcq && selectedBool === null) return;
-
-    const correct = isMcq
-      ? selectedMcqIdx === currentQuestion.correctIndex
-      : selectedBool === currentQuestion.correctBoolean;
-
-    const { nextProfile, deltaTheta, deltaPKnown } = recordQuestionAttempt(
-      profile,
-      {
-        question: currentQuestion,
-        correct,
-        timeSpentSec: Math.max(10, elapsedSec),
-        wasGuess,
-      }
-    );
-
-    onUpdateProfile({
-      ...nextProfile,
-      selectedMicrotopicId: currentQuestion.microtopicId,
-    });
-
-    const nowTime = new Date().toLocaleTimeString('pt-BR', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-    setLastSavedLabel(`Salvo automaticamente às ${nowTime}`);
-
-    setSubmissionFeedback({
-      questionId: currentQuestion.id,
-      correct,
-      deltaTheta,
-      deltaPKnown,
-    });
-
-    if (onEarnGems) {
-      onEarnGems(
-        correct ? 20 : 10,
-        correct
-          ? `✅ Acertou questão de ${currentQuestion.microtopicId.toUpperCase()} (+20 💎)`
-          : `📖 Praticou questão e revisou resolução de ${currentQuestion.microtopicId.toUpperCase()} (+10 💎)`
+    if (difficultyFilter === 'mid-only') {
+      const mid = pool.filter(
+        (q) => (q.irt?.b ?? 0) > -0.15 && (q.irt?.b ?? 0) <= 0.95
       );
+      return mid.length > 0 ? mid : pool.slice(0, 20);
+    }
+    if (difficultyFilter === 'hard-only') {
+      const hard = pool.filter((q) => (q.irt?.b ?? 0) > 0.95);
+      return hard.length > 0 ? hard : pool.slice(0, 20);
+    }
+    return pool;
+  }, [selectedTopic.id, difficultyFilter]);
+
+  // Error Notebook Ids
+  const errorNotebookIds = useMemo(() => loadErrorNotebookIds(), []);
+  const dueReviewsCount = ALL_FLASHCARDS.length;
+
+  // Launch Question Session
+  const handleStartQuestions = (customPool?: ExerciseQuestion[]) => {
+    const questionsToUse = customPool || topicQuestions.slice(0, sessionBatchSize);
+    setCurrentQuestions(questionsToUse);
+    setCurrentIndex(0);
+    setSelectedOption(null);
+    setFeedbackState('idle');
+    setSelectedErrorCause(null);
+    setSolutionModalOpen(false);
+    setPracticeMode('runner-questions');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Launch Flashcard Session
+  const handleStartFlashcards = () => {
+    setCurrentFlashcardIdx(0);
+    setFlashcardFlipped(false);
+    setPracticeMode('runner-flashcards');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const currentQuestion = currentQuestions[currentIndex];
+
+  // Option selection
+  const handleSelectChoice = (optionKey: string) => {
+    if (feedbackState === 'correct' || feedbackState === 'wrong') return;
+    setSelectedOption(optionKey);
+    setFeedbackState('ready');
+  };
+
+  // Check Answer
+  const handleCheckAnswer = () => {
+    if (!currentQuestion || selectedOption === null) return;
+    const isCorrect =
+      currentQuestion.correctIndex !== undefined
+        ? selectedOption === String(currentQuestion.correctIndex)
+        : currentQuestion.correctBoolean !== undefined
+        ? (selectedOption === 'C' && currentQuestion.correctBoolean) ||
+          (selectedOption === 'E' && !currentQuestion.correctBoolean)
+        : false;
+
+    if (isCorrect) {
+      setFeedbackState('correct');
+      onEarnGems?.(10, 'Acerto de questão no treino');
+      const result = recordQuestionAttempt(profile, {
+        question: currentQuestion,
+        correct: true,
+        timeSpentSec: 45,
+      });
+      onUpdateProfile(result.nextProfile);
+    } else {
+      setFeedbackState('wrong');
+      const result = recordQuestionAttempt(profile, {
+        question: currentQuestion,
+        correct: false,
+        timeSpentSec: 45,
+        errorCategory: 'conceptual',
+      });
+      onUpdateProfile(result.nextProfile);
     }
   };
 
-  const handleTagError = (category: ErrorCategory) => {
-    if (!currentQuestion || !submissionFeedback) return;
-    if (submissionFeedback.taggedCategory) return;
-
-    const nextProfile = applyErrorTagToLastAttempt(
-      profile,
-      currentQuestion.microtopicId,
-      currentQuestion.id,
-      category
-    );
-    onUpdateProfile(nextProfile);
-    setSubmissionFeedback({
-      ...submissionFeedback,
-      taggedCategory: category,
-    });
+  // Assign error cause
+  const handleSelectErrorCause = (cause: MetacognitiveErrorCause) => {
+    setSelectedErrorCause(cause);
+    if (currentQuestion) {
+      const cat: ErrorCategory =
+        cause === 'slip'
+          ? 'slip'
+          : cause === 'conceptual'
+          ? 'conceptual'
+          : 'trap';
+      const updated = applyErrorTagToLastAttempt(
+        profile,
+        currentQuestion.microtopicId,
+        currentQuestion.id,
+        cat
+      );
+      onUpdateProfile(updated);
+    }
   };
 
-  const currentMt = currentQuestion
-    ? ALL_MICROTOPICS.find((m) => m.id === currentQuestion.microtopicId)
-    : undefined;
-  const currentMtProgress = currentQuestion
-    ? profile.microtopics[currentQuestion.microtopicId]
-    : undefined;
-  const currentEditalSubject = useMemo(
-    () =>
-      currentQuestion
-        ? getEnfase25SubjectForMicrotopic(currentQuestion.microtopicId)
-        : undefined,
-    [currentQuestion]
-  );
-  const currentVerifiedSources = useMemo(
-    () =>
-      currentQuestion
-        ? getVerifiedSourcesForTopic(currentQuestion.microtopicId)
-        : [],
-    [currentQuestion]
-  );
-
-  const isSubmittedForCurrent =
-    Boolean(currentQuestion) &&
-    submissionFeedback?.questionId === currentQuestion?.id;
-
-  // Count how many questions in the current filter are already solved
-  const solvedInFilterCount = useMemo(() => {
-    let count = 0;
-    for (const q of filteredQuestions) {
-      if (questionStatusMap.has(q.id)) count++;
+  // Continue to next question
+  const handleContinueNext = () => {
+    if (currentIndex < currentQuestions.length - 1) {
+      setCurrentIndex((i) => i + 1);
+      setSelectedOption(null);
+      setFeedbackState('idle');
+      setSelectedErrorCause(null);
+      setSolutionModalOpen(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      // Completed session
+      onEarnGems?.(25, 'Conclusão de bloco de questões');
+      setPracticeMode('lobby');
     }
-    return count;
-  }, [filteredQuestions, questionStatusMap]);
+  };
 
-  // Paginated window of 30 questions around safeIdx
-  const pageStart =
-    Math.floor(safeIdx / PAGE_WINDOW_SIZE) * PAGE_WINDOW_SIZE;
-  const pageEnd = Math.min(
-    filteredQuestions.length,
-    pageStart + PAGE_WINDOW_SIZE
-  );
-  const visiblePageQuestions = filteredQuestions.slice(pageStart, pageEnd);
-
-  return (
-    <div className="space-y-5">
-      {/* Clean, Compact Duolingo-Style Top Bar (Separado por Cursos!) */}
-      <section className="dream-card p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Course + Unit + Difficulty Selectors */}
-          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-            <select
-              aria-label="Filtrar por Matéria do Edital Petrobras Ênfase 25"
-              value={microtopicFilter}
-              onChange={(e) => {
-                setMicrotopicFilter(e.target.value);
-                handleFilterResetIndex();
-              }}
-              className="px-3 py-1.5 text-xs font-bold rounded-xl border border-[var(--border-strong)] bg-[var(--kirby-pink-soft)]/60 text-[var(--text-primary)] max-w-xs truncate focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
-            >
-              <option value="all">
-                📋 Todas do Edital ({filteredQuestions.length.toLocaleString('pt-BR')} questões)
-              </option>
-              {PETROBRAS_ENFASE25_SUBJECTS.map((subj) => (
-                <option key={subj.id} value={subj.linkedMicrotopicId}>
-                  {subj.title} (600+ q.)
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              onClick={() => {
-                setOnlyErrorNotebook((v) => !v);
-                handleFilterResetIndex();
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 cursor-pointer transition ${
-                onlyErrorNotebook
-                  ? 'bg-amber-100 text-amber-900 border-amber-400'
-                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--kirby-pink)]'
-              }`}
-              title="Filtrar apenas questões salvas no seu Caderno de Erros (estilo TEC Concursos)"
-            >
-              <Bookmark className="w-3.5 h-3.5" />
-              <span>Caderno de Erros ({errorNotebookIds.length})</span>
-            </button>
-
-            <select
-              aria-label="Nível de dificuldade"
-              value={difficultyLadder}
-              onChange={(e) => {
-                setDifficultyLadder(e.target.value as DifficultyLadderFilter);
-                handleFilterResetIndex();
-              }}
-              className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
-            >
-              <option value="basic-first">🌱 Ordem Progressiva (Fáceis 1º)</option>
-              <option value="easy-only">🟢 1. Só Básicas (Aquecimento)</option>
-              <option value="mid-only">🟡 2. Nível Intermediário</option>
-              <option value="hard-only">🔴 3. Nível Avançado & Europa</option>
-              <option value="all">📋 Ordem Original</option>
-            </select>
-
-            <select
-              aria-label="Categoria de prova"
-              value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value as ExamCategoryFilter);
-                handleFilterResetIndex();
-              }}
-              className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
-            >
-              <option value="all">Todas as Origens ({filteredQuestions.length})</option>
-              <option value="concurso">Concursos (Petrobras / Cebraspe / FGV)</option>
-              <option value="vestibular">Vestibulares (ITA / IME / FUVEST)</option>
-              <option value="europa">Processos Europeus (CERN / ESA / UE)</option>
-            </select>
-          </div>
-
-          {/* Right Action Pills: Question Jump Drawer + Scratchpad + Auto-Save Status */}
-          <div className="flex items-center gap-2 shrink-0">
-            <span
-              title={lastSavedLabel}
-              className="hidden xl:inline-flex items-center gap-1 text-[11px] font-mono text-emerald-700 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 rounded-lg"
-            >
-              <Save className="w-3 h-3" />
-              Salvo ({solvedInFilterCount} feitas)
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setShowFilterDrawer((o) => !o)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                showFilterDrawer
-                  ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink)]'
-                  : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:border-[var(--kirby-pink)]'
-              }`}
-            >
-              🔢 Pular Questão / Banca ▾
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowScratchpad((s) => !s)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 transition cursor-pointer ${
-                showScratchpad
-                  ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink)]'
-                  : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <PenLine className="w-3.5 h-3.5" />
-              <span>Rascunho</span>
-            </button>
-          </div>
+  // =========================================================================
+  // RENDER: LOBBY 2X2 (PRACTICE HUB)
+  // =========================================================================
+  if (practiceMode === 'lobby') {
+    return (
+      <div className="max-w-[840px] mx-auto px-4 sm:px-6 py-8 select-none space-y-6">
+        {/* Header */}
+        <div className="space-y-1">
+          <span className="font-mono text-xs font-bold uppercase text-[#777777] tracking-wider">
+            Central de Treino & Retenção
+          </span>
+          <h1 className="font-[var(--font-display)] font-extrabold text-2xl sm:text-3xl text-[#3C3C3C]">
+            Praticar
+          </h1>
+          <p className="font-[var(--font-sans)] text-sm text-[#777777]">
+            Escolha o formato de treino do momento. Todas as sessões rodam em tela limpa focada (Zero-Chrome).
+          </p>
         </div>
 
-        {/* Collapsible Drawer: Specific Board, Modality & 30-Question Jump Strip */}
-        {showFilterDrawer && (
-          <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                  Banca Específica
-                </label>
-                <select
-                  value={boardFilter}
-                  onChange={(e) => {
-                    setBoardFilter(
-                      e.target.value as
-                        | ExamBoard
-                        | 'all'
-                        | 'all_europe'
-                        | 'all_vestibular'
-                    );
-                    handleFilterResetIndex();
-                  }}
-                  className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
-                >
-                  <option value="all">Todas as Bancas</option>
-                  <option value="Cesgranrio">Cesgranrio (Petrobras / Transpetro)</option>
-                  <option value="Cebraspe">Cebraspe (Certo / Errado)</option>
-                  <option value="FGV">FGV</option>
-                  <option value="Marinha CP-CEM">Marinha CP-CEM</option>
-                  <option value="Vunesp">Vunesp</option>
-                  <option value="Vestibular — ITA / IME">Vestibular — ITA / IME</option>
-                  <option value="Vestibular — FUVEST / UNICAMP">Vestibular — FUVEST / UNICAMP</option>
-                  <option value="Europa — CERN / ESA">Europa — CERN / ESA</option>
-                  <option value="Europa — Energy Offshore (Equinor/Shell)">Europa — Offshore (Equinor/Shell)</option>
-                  <option value="Europa — EPSO / UE">Europa — EPSO / UE</option>
-                  <option value="Europa — CEng / Ordem dos Engenheiros">Europa — Ordem dos Engenheiros</option>
-                </select>
+        {/* 2x2 Clean Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Tile 1: Escada de Questões (16.800+ Itens) */}
+          <DuoCard interactive onClick={() => handleStartQuestions()}>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl bg-[#DBF8C5] border border-[#58CC02] flex items-center justify-center text-[#58A700]">
+                  <Zap className="w-5 h-5" />
+                </div>
+                <span className="text-xs font-[var(--font-display)] font-extrabold text-[#58A700] uppercase">
+                  16.800+ Questões
+                </span>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                  Formato da Questão
-                </label>
+                <h3 className="font-[var(--font-display)] font-extrabold text-base text-[#3C3C3C]">
+                  Escada de Questões
+                </h3>
+                <p className="text-xs text-[#777777] mt-0.5">
+                  Treino parametrizado por matéria do edital com resolução passo a passo.
+                </p>
+              </div>
+
+              {/* Topic Selector */}
+              <div className="pt-2 border-t border-[#E5E5E5] space-y-2">
                 <select
-                  value={typeFilter}
-                  onChange={(e) => {
-                    setTypeFilter(e.target.value as 'all' | 'mcq5' | 'cebraspe_tf');
-                    handleFilterResetIndex();
-                  }}
-                  className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                  value={selectedTopicId}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => setSelectedTopicId(e.target.value)}
+                  className="w-full text-xs font-bold p-2 bg-[#F7F7F7] border border-[#E5E5E5] rounded-xl text-[#3C3C3C]"
                 >
-                  <option value="all">Múltipla Escolha + Certo/Errado</option>
-                  <option value="mcq5">5 Alternativas (A–E)</option>
-                  <option value="cebraspe_tf">Certo / Errado (Cebraspe)</option>
+                  {candidateTopics.map((mt) => (
+                    <option key={mt.id} value={mt.id}>
+                      {mt.code} - {mt.title}
+                    </option>
+                  ))}
                 </select>
-              </div>
 
-              <div className="flex items-end">
-                <label className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer text-xs font-semibold text-[var(--text-primary)]">
-                  <input
-                    type="checkbox"
-                    checked={onlyUnresolved}
-                    onChange={(e) => {
-                      setOnlyUnresolved(e.target.checked);
-                      handleFilterResetIndex();
-                    }}
-                  />
-                  Somente ainda não acertadas
-                </label>
-              </div>
-            </div>
-
-            {filteredQuestions.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={pageStart === 0}
-                      onClick={() =>
-                        goToIndex(Math.max(0, pageStart - PAGE_WINDOW_SIZE))
-                      }
-                      className="px-2.5 py-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono font-semibold text-[11px] text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer"
-                    >
-                      « Anteriores {PAGE_WINDOW_SIZE}
-                    </button>
-                    <span className="font-mono text-[11px] text-[var(--text-secondary)] px-1">
-                      <strong>{pageStart + 1}</strong>–<strong>{pageEnd}</strong> de{' '}
-                      <strong>{filteredQuestions.length.toLocaleString('pt-BR')}</strong>
-                    </span>
-                    <button
-                      type="button"
-                      disabled={pageEnd >= filteredQuestions.length}
-                      onClick={() => goToIndex(pageEnd)}
-                      className="px-2.5 py-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono font-semibold text-[11px] text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer"
-                    >
-                      Próximas {PAGE_WINDOW_SIZE} »
-                    </button>
-                  </div>
-
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const num = Number(jumpInput);
-                      if (!Number.isNaN(num) && num >= 1) {
-                        goToIndex(num - 1);
-                        setJumpInput('');
-                      }
-                    }}
-                    className="flex items-center gap-1.5"
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex items-center gap-1.5 flex-wrap text-xs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setDifficultyFilter('basic-first')}
+                    className={`px-2 py-1 rounded-lg font-bold border transition ${
+                      difficultyFilter === 'basic-first'
+                        ? 'bg-[#DDF4FF] text-[#1CB0F6] border-[#1CB0F6]'
+                        : 'bg-white text-[#777777] border-[#E5E5E5]'
+                    }`}
                   >
-                    <span className="text-[11px] text-[var(--text-muted)]">
-                      Ir p/ nº:
-                    </span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={filteredQuestions.length}
-                      value={jumpInput}
-                      onChange={(e) => setJumpInput(e.target.value)}
-                      placeholder={`1..${filteredQuestions.length}`}
-                      className="w-24 px-2 py-0.5 text-xs font-mono rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
-                    />
-                    <button
-                      type="submit"
-                      className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-primary)] cursor-pointer"
-                    >
-                      Ir
-                    </button>
-                  </form>
+                    🌱 Do Básico
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDifficultyFilter('easy-only')}
+                    className={`px-2 py-1 rounded-lg font-bold border transition ${
+                      difficultyFilter === 'easy-only'
+                        ? 'bg-[#DBF8C5] text-[#58A700] border-[#58CC02]'
+                        : 'bg-white text-[#777777] border-[#E5E5E5]'
+                    }`}
+                  >
+                    🟢 Só Aquecimento
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDifficultyFilter('hard-only')}
+                    className={`px-2 py-1 rounded-lg font-bold border transition ${
+                      difficultyFilter === 'hard-only'
+                        ? 'bg-[#FFDFE0] text-[#CC3B3B] border-[#FF4B4B]'
+                        : 'bg-white text-[#777777] border-[#E5E5E5]'
+                    }`}
+                  >
+                    🟣 Petrobras
+                  </button>
                 </div>
 
-                <div className="flex flex-wrap gap-1">
-                  {visiblePageQuestions.map((q, localIdx) => {
-                    const idx = pageStart + localIdx;
-                    const status = questionStatusMap.get(q.id);
-                    const active = idx === safeIdx;
-                    const pillCls = active
-                      ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink)]'
-                      : status === true
-                        ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30'
-                        : status === false
-                          ? 'bg-rose-500/15 text-rose-700 border-rose-500/30'
-                          : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)]';
-
-                    return (
-                      <button
-                        key={q.id}
-                        type="button"
-                        onClick={() => goToIndex(idx)}
-                        className={`min-w-8 h-7 px-1.5 rounded-md text-[11px] font-mono font-bold border transition cursor-pointer ${pillCls}`}
-                      >
-                        {idx + 1}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* Active Question Sheet */}
-      {!currentQuestion ? (
-        <section className="dream-card p-8 text-center space-y-3">
-          <h2 className="text-base font-bold text-[var(--text-primary)]">
-            Nenhuma questão encontrada para os filtros selecionados
-          </h2>
-          <button
-            type="button"
-            onClick={() => {
-              setCourseFilter('all');
-              setMicrotopicFilter('all');
-              setCategoryFilter('all');
-              setBoardFilter('all');
-              setTypeFilter('all');
-              setOnlyUnresolved(false);
-              setOnlyErrorNotebook(false);
-              handleFilterResetIndex();
-            }}
-            className="dream-btn-primary px-4 py-1.5 text-xs cursor-pointer"
-          >
-            Limpar Filtros
-          </button>
-        </section>
-      ) : (
-        <div
-          className={`grid grid-cols-1 ${
-            showScratchpad ? 'lg:grid-cols-12' : ''
-          } gap-5 items-start`}
-        >
-          <section
-            className={`${
-              showScratchpad ? 'lg:col-span-8' : ''
-            } dream-card overflow-hidden`}
-          >
-            {/* TEC Concursos Clean Top Breadcrumb + Question Actions */}
-            <div className="px-5 sm:px-6 py-3.5 bg-[var(--bg-elevated)] border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2.5">
-              <div className="min-w-0 space-y-0.5">
-                <div className="text-[11px] font-mono text-[var(--text-secondary)] flex flex-wrap items-center gap-1.5">
-                  <span className="font-bold text-[var(--kirby-pink)]">
-                    #{currentQuestion.id.toUpperCase()}
-                  </span>
-                  <span>•</span>
-                  <span>
-                    {currentEditalSubject?.title ?? currentMt?.title ?? 'Engenharia'}
-                  </span>
-                  <span>›</span>
-                  <span className="font-semibold text-[var(--text-primary)]">
-                    {currentQuestion.board}
-                  </span>
-                </div>
-                <div className="text-xs text-[var(--text-muted)] truncate">
-                  {currentQuestion.examContext}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                {/* Ver Resumo SEM Parar Timer (Audio Requirement!) */}
-                <button
-                  type="button"
-                  onClick={() => setSummaryModalOpen(true)}
-                  className="px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] hover:border-[var(--kirby-pink)] border border-[var(--border-strong)] text-xs font-bold text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
-                  title="Abrir resumo teórico e deduções de equações sem interromper o timer!"
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex items-center gap-1.5 text-xs pt-1"
                 >
-                  <BookOpen className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
-                  <span>Consultar Resumo (Timer continua)</span>
-                </button>
-
-                {/* Salvar no Caderno de Erros (TEC Concursos) */}
-                <button
-                  type="button"
-                  onClick={() => handleToggleErrorNotebook(currentQuestion.id)}
-                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition ${
-                    errorNotebookIds.includes(currentQuestion.id)
-                      ? 'bg-amber-100 text-amber-900 border-amber-400'
-                      : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--kirby-pink)]'
-                  }`}
-                  title="Salvar no Caderno de Erros (Revisão da Semana)"
-                >
-                  <Bookmark className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">
-                    {errorNotebookIds.includes(currentQuestion.id)
-                      ? 'Salva no Caderno'
-                      : 'Caderno'}
-                  </span>
-                </button>
-
-                <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] inline-flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-[var(--kirby-pink)]" />
-                  {Math.floor(elapsedSec / 60)}:
-                  {String(elapsedSec % 60).padStart(2, '0')}
-                </span>
-              </div>
-            </div>
-
-            <div className="p-5 sm:p-7 space-y-5">
-              {/* Sub-header Index Counter */}
-              <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
-                <span>
-                  Questão <strong className="text-[var(--text-primary)]">{safeIdx + 1}</strong> de{' '}
-                  <strong>{filteredQuestions.length.toLocaleString('pt-BR')}</strong>
-                </span>
-                <span>Tempo sugerido: {Math.round(currentQuestion.recommendedTimeSec / 60)} min</span>
-              </div>
-
-              {/* Enunciado (Clean Reading Column) */}
-              <div className="text-sm sm:text-[15.5px] leading-[1.75] text-[var(--text-primary)]">
-                <MathMarkdown text={currentQuestion.statementMarkdown} />
-              </div>
-
-              {/* Options — Model TEC Concursos with Scissor Strike-Out (✂️) */}
-              {currentQuestion.questionType === 'mcq5' &&
-              currentQuestion.options ? (
-                <div className="space-y-2">
-                  {currentQuestion.options.map((opt, idx) => {
-                    const letter = ['A', 'B', 'C', 'D', 'E'][idx];
-                    const isSelected = selectedMcqIdx === idx;
-                    const isCorrectOpt = currentQuestion.correctIndex === idx;
-                    const isCrossed = Boolean(crossedOutMap[idx]);
-
-                    let cls =
-                      'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]';
-                    if (isSubmittedForCurrent) {
-                      if (isCorrectOpt) {
-                        cls =
-                          'bg-emerald-500/15 border-emerald-500 text-[var(--text-primary)]';
-                      } else if (isSelected && !isCorrectOpt) {
-                        cls =
-                          'bg-rose-500/15 border-rose-500 text-[var(--text-primary)]';
-                      } else {
-                        cls =
-                          'bg-[var(--bg-surface)] border-[var(--border-subtle)] opacity-60';
-                      }
-                    } else if (isSelected) {
-                      cls =
-                        'bg-[var(--kirby-pink-soft)] border-2 border-[var(--kirby-pink)] text-[var(--text-primary)]';
-                    }
-
-                    return (
-                      <div
-                        key={idx}
-                        className={`rounded-xl border transition flex items-stretch gap-2 p-2.5 ${cls}`}
-                      >
-                        {/* TEC Scissor / Strike-out Button */}
-                        {!isSubmittedForCurrent && (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleCrossOut(idx)}
-                            title={
-                              isCrossed
-                                ? 'Desfazer risco'
-                                : 'Riscar alternativa (tesourinha TEC)'
-                            }
-                            className={`px-1.5 rounded-lg flex items-center justify-center transition cursor-pointer shrink-0 ${
-                              isCrossed
-                                ? 'bg-rose-100 text-rose-700'
-                                : 'text-[var(--text-muted)] hover:text-[var(--kirby-pink)] hover:bg-[var(--bg-elevated)]'
-                            }`}
-                          >
-                            <Scissors className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          disabled={isSubmittedForCurrent}
-                          onClick={() => setSelectedMcqIdx(idx)}
-                          className={`flex-1 text-left flex items-start gap-3 cursor-pointer disabled:cursor-default ${
-                            isCrossed && !isSubmittedForCurrent
-                              ? 'line-through opacity-45'
-                              : ''
-                          }`}
-                        >
-                          <span
-                            className={`shrink-0 w-7 h-7 rounded-full font-mono font-bold text-xs flex items-center justify-center border ${
-                              isSelected
-                                ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink-deep)]'
-                                : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)]'
-                            }`}
-                          >
-                            {letter}
-                          </span>
-                          <div className="flex-1 text-sm pt-0.5">
-                            <MathMarkdown text={opt} />
-                          </div>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  <div className="text-xs text-[var(--text-secondary)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-lg px-3 py-2 flex items-center gap-2">
-                    <ShieldAlert className="w-4 h-4 shrink-0 text-[var(--warp-gold)]" />
-                    Item estilo Cebraspe: 1 erro anula 1 acerto (-1 ponto líquido).
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {[true, false].map((boolVal) => {
-                      const label = boolVal ? 'CERTO (C)' : 'ERRADO (E)';
-                      const isSelected = selectedBool === boolVal;
-                      const isCorrectVal =
-                        currentQuestion.correctBoolean === boolVal;
-                      let cls =
-                        'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]';
-                      if (isSubmittedForCurrent) {
-                        if (isCorrectVal) {
-                          cls =
-                            'bg-emerald-500/15 border-emerald-500 text-[var(--text-primary)]';
-                        } else if (isSelected && !isCorrectVal) {
-                          cls =
-                            'bg-rose-500/15 border-rose-500 text-[var(--text-primary)]';
-                        }
-                      } else if (isSelected) {
-                        cls =
-                          'bg-[var(--kirby-pink-soft)] border-2 border-[var(--kirby-pink)] text-[var(--text-primary)]';
-                      }
-
-                      return (
-                        <button
-                          key={String(boolVal)}
-                          type="button"
-                          disabled={isSubmittedForCurrent}
-                          onClick={() => setSelectedBool(boolVal)}
-                          className={`p-3.5 rounded-xl border font-bold text-sm transition cursor-pointer disabled:cursor-default ${cls}`}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Submit / Navigation Footer */}
-              {!isSubmittedForCurrent ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border-subtle)]">
-                  <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={wasGuess}
-                      onChange={(e) => setWasGuess(e.target.checked)}
-                    />
-                    <HelpCircle className="w-3.5 h-3.5 text-[var(--warp-gold)]" />
-                    Respondi com dúvida / chute
-                  </label>
-
-                  <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold text-[#777777]">Sessão:</span>
+                  {[5, 10, 20].map((sz) => (
                     <button
+                      key={sz}
                       type="button"
-                      onClick={() => goToIndex(safeIdx - 1)}
-                      disabled={safeIdx === 0}
-                      className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <ChevronLeft className="w-4 h-4" /> Anterior
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSubmit}
-                      disabled={
-                        currentQuestion.questionType === 'mcq5'
-                          ? selectedMcqIdx === null
-                          : selectedBool === null
-                      }
-                      className="duo-btn-3d px-5 py-2 rounded-xl bg-[var(--kirby-pink)] border-[var(--kirby-pink-deep)] text-white font-bold text-xs disabled:opacity-45 cursor-pointer"
-                    >
-                      Responder
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => goToIndex(safeIdx + 1)}
-                      disabled={safeIdx >= filteredQuestions.length - 1}
-                      className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      Próxima <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-4 pt-3 border-t border-[var(--border-subtle)]">
-                  {/* Result Banner */}
-                  {submissionFeedback && (
-                    <div
-                      className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                        submissionFeedback.correct
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-[var(--text-primary)]'
-                          : 'bg-rose-500/10 border-rose-500/30 text-[var(--text-primary)]'
+                      onClick={() => setSessionBatchSize(sz)}
+                      className={`px-2 py-0.5 rounded-lg font-bold text-[11px] border transition ${
+                        sessionBatchSize === sz
+                          ? 'bg-[#58CC02] text-white border-[#58CC02]'
+                          : 'bg-white text-[#777777] border-[#E5E5E5]'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5">
-                        {submissionFeedback.correct ? (
-                          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                        ) : (
-                          <XCircle className="w-5 h-5 text-rose-600 shrink-0" />
-                        )}
-                        <div>
-                          <div className="font-bold text-sm flex flex-wrap items-center gap-2">
-                            <span>
-                              {submissionFeedback.correct
-                                ? 'Você acertou! (Salvo automaticamente ✓)'
-                                : 'Você errou — Veja o comentário abaixo'}
-                            </span>
-                            {currentMtProgress && (
-                              <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                                  classifyEngineerLevel({
-                                    attempts: currentMtProgress.responses.length,
-                                    accuracyPct: Math.round(
-                                      (currentMtProgress.responses.filter(
-                                        (r) => r.correct
-                                      ).length /
-                                        Math.max(
-                                          1,
-                                          currentMtProgress.responses.length
-                                        )) *
-                                        100
-                                    ),
-                                    theta: currentMtProgress.theta,
-                                  }).badgeCls
-                                }`}
-                              >
-                                {
-                                  classifyEngineerLevel({
-                                    attempts: currentMtProgress.responses.length,
-                                    accuracyPct: Math.round(
-                                      (currentMtProgress.responses.filter(
-                                        (r) => r.correct
-                                      ).length /
-                                        Math.max(
-                                          1,
-                                          currentMtProgress.responses.length
-                                        )) *
-                                        100
-                                    ),
-                                    theta: currentMtProgress.theta,
-                                  }).label
-                                }
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs font-mono text-[var(--text-secondary)]">
-                            Domínio: {((currentMtProgress?.pKnown ?? 0) * 100).toFixed(1)}% (
-                            {submissionFeedback.deltaPKnown >= 0 ? '+' : ''}
-                            {(submissionFeedback.deltaPKnown * 100).toFixed(1)}%)
-                          </div>
-                        </div>
-                      </div>
+                      {sz} Q.
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => goToIndex(safeIdx - 1)}
-                          disabled={safeIdx === 0}
-                          className="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer"
-                        >
-                          « Anterior
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => goToIndex(safeIdx + 1)}
-                          disabled={safeIdx >= filteredQuestions.length - 1}
-                          className="duo-btn-3d px-4 py-1.5 rounded-xl bg-[var(--kirby-pink)] border-[var(--kirby-pink-deep)] text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
-                        >
-                          Próxima <ChevronRight className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  )}
+              <DuoButton
+                variant="instructive"
+                size="sm"
+                fullWidth
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleStartQuestions();
+                }}
+              >
+                Iniciar Sessão ({sessionBatchSize} Q.)
+              </DuoButton>
+            </div>
+          </DuoCard>
 
-                  {/* Error Diagnosis Bar */}
-                  {submissionFeedback && !submissionFeedback.correct && (
-                    <div className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2">
-                      <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                        <Tag className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
-                        Classificar Erro (Salva automaticamente):
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                        {ERROR_TAGS.map((tag) => {
-                          const chosen =
-                            submissionFeedback.taggedCategory === tag.id;
-                          return (
-                            <button
-                              key={tag.id}
-                              type="button"
-                              disabled={Boolean(submissionFeedback.taggedCategory)}
-                              onClick={() => handleTagError(tag.id)}
-                              className={`text-left p-2.5 rounded-lg border transition cursor-pointer disabled:cursor-default ${
-                                chosen
-                                  ? 'bg-[var(--kirby-pink-soft)] border-[var(--kirby-pink)] font-semibold'
-                                  : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] border-[var(--border-subtle)]'
-                              }`}
-                            >
-                              <div className="text-xs font-bold text-[var(--text-primary)]">
-                                {tag.label}
-                              </div>
-                              <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                                {tag.desc}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+          {/* Tile 2: Revisão Espaçada FSRS-5 (Ebbinghaus) */}
+          <DuoCard interactive onClick={handleStartFlashcards}>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl bg-[#DDF4FF] border border-[#1CB0F6] flex items-center justify-center text-[#1CB0F6]">
+                  <Brain className="w-5 h-5" />
+                </div>
+                <span className="text-xs font-[var(--font-display)] font-extrabold text-[#1899D6] uppercase">
+                  FSRS-5 Algoritmo
+                </span>
+              </div>
 
-                  {/* TEC Concursos Inline Tabs: Gabarito Comentado | Resumo & Fórmulas | Fontes */}
-                  <div className="rounded-2xl border border-[var(--border-subtle)] overflow-hidden">
-                    <div className="flex flex-wrap border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
-                      {(
-                        [
-                          ['comentario', '💬 Gabarito Comentado'],
-                          ['resumo', '📐 Resumo & Equações'],
-                          ['fontes', '📚 Fontes & Normas'],
-                        ] as const
-                      ).map(([tId, tLabel]) => (
-                        <button
-                          key={tId}
-                          type="button"
-                          onClick={() => setTecBottomTab(tId)}
-                          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer ${
-                            tecBottomTab === tId
-                              ? 'border-[var(--kirby-pink)] text-[var(--kirby-pink)] bg-[var(--bg-surface)]'
-                              : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                          }`}
-                        >
-                          {tLabel}
-                        </button>
-                      ))}
-                    </div>
+              <div>
+                <h3 className="font-[var(--font-display)] font-extrabold text-base text-[#3C3C3C]">
+                  Revisão Espaçada
+                </h3>
+                <p className="text-xs text-[#777777] mt-0.5">
+                  {dueReviewsCount} cartões ativos programados contra a curva de esquecimento.
+                </p>
+              </div>
 
-                    <div className="p-4 sm:p-5 bg-[var(--bg-surface)] space-y-3">
-                      {tecBottomTab === 'comentario' && (
-                        <>
-                          <ol className="space-y-2">
-                            {currentQuestion.solutionStepsMarkdown.map((step, i) => (
-                              <li
-                                key={i}
-                                className="flex items-start gap-2.5 p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm"
-                              >
-                                <span className="shrink-0 w-5 h-5 rounded bg-[var(--kirby-pink-soft)] text-[var(--kirby-pink)] font-mono font-bold text-xs flex items-center justify-center">
-                                  {i + 1}
-                                </span>
-                                <div className="flex-1">
-                                  <MathMarkdown text={step} />
-                                </div>
-                              </li>
-                            ))}
-                          </ol>
+              <div className="p-3 bg-[#F7F7F7] rounded-xl border border-[#E5E5E5] text-xs text-[#777777] space-y-1">
+                <div className="flex items-center justify-between">
+                  <span>Retenção Alvo:</span>
+                  <span className="font-bold text-[#3C3C3C]">90%</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Próximas revisões:</span>
+                  <span className="font-bold text-[#1CB0F6]">Hoje</span>
+                </div>
+              </div>
 
-                          <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs text-[var(--text-primary)]">
-                            <strong>Conclusão & Gabarito:</strong>{' '}
-                            <MathMarkdown
-                              text={currentQuestion.finalDiagnosis}
-                              className="inline"
-                            />
-                          </div>
+              <DuoButton
+                variant="info"
+                size="sm"
+                fullWidth
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleStartFlashcards();
+                }}
+              >
+                Revisar Cartões Agora
+              </DuoButton>
+            </div>
+          </DuoCard>
 
-                          <div className="p-3 rounded-lg bg-[var(--bg-accent-soft)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)] flex items-start gap-2">
-                            <AlertCircle className="w-4 h-4 text-[var(--maxim-red)] shrink-0 mt-0.5" />
-                            <div>
-                              <strong>Ponto de Atenção:</strong>{' '}
-                              {currentQuestion.trapNote}
-                            </div>
-                          </div>
-                        </>
-                      )}
+          {/* Tile 3: Caderno de Erros Recentes */}
+          <DuoCard
+            interactive
+            onClick={() => {
+              if (errorNotebookIds.length > 0) {
+                const missed = ALL_QUESTIONS.filter((q) =>
+                  errorNotebookIds.includes(q.id)
+                );
+                handleStartQuestions(missed.length > 0 ? missed : undefined);
+              } else {
+                handleStartQuestions();
+              }
+            }}
+          >
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl bg-[#FFDFE0] border border-[#FF4B4B] flex items-center justify-center text-[#CC3B3B]">
+                  <RotateCcw className="w-5 h-5" />
+                </div>
+                <span className="text-xs font-[var(--font-display)] font-extrabold text-[#CC3B3B] uppercase">
+                  {errorNotebookIds.length} Erros
+                </span>
+              </div>
 
-                      {tecBottomTab === 'resumo' && (
-                        <div className="space-y-3">
-                          <div className="text-xs text-[var(--text-secondary)]">
-                            Pontos-chave de{' '}
-                            <strong className="text-[var(--text-primary)]">
-                              {currentEditalSubject?.title ?? currentMt?.title}
-                            </strong>
-                            :
-                          </div>
-                          {currentEditalSubject && (
-                            <ul className="list-disc pl-5 space-y-1 text-xs text-[var(--text-primary)]">
-                              {currentEditalSubject.mostImportantPoints.map(
-                                (pt, idx) => (
-                                  <li key={idx}>{pt}</li>
-                                )
-                              )}
-                            </ul>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setSummaryModalOpen(true)}
-                            className="px-3.5 py-2 rounded-xl bg-[var(--kirby-pink-soft)] text-[var(--kirby-pink)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <BookOpen className="w-3.5 h-3.5" />
-                            Abrir Página Completa do Resumo & Deduções
-                          </button>
-                        </div>
-                      )}
+              <div>
+                <h3 className="font-[var(--font-display)] font-extrabold text-base text-[#3C3C3C]">
+                  Caderno de Erros
+                </h3>
+                <p className="text-xs text-[#777777] mt-0.5">
+                  Refaça exatamente as questões em que houve deslize ou dúvida conceitual.
+                </p>
+              </div>
 
-                      {tecBottomTab === 'fontes' && (
-                        <div className="space-y-2 text-xs text-[var(--text-secondary)]">
-                          <div>
-                            <strong>Normas associadas:</strong>{' '}
-                            {(currentQuestion.relatedNorms ?? currentMt?.norms ?? []).join(', ') ||
-                              'Literatura clássica de Engenharia'}
-                          </div>
-                          <ul className="space-y-1">
-                            {currentVerifiedSources.map((src, i) => (
-                              <li key={i}>
-                                • <strong>{src.authors}</strong>. <em>{src.bookOrStandardTitle}</em> ({src.editionAndPublisher}) — {src.chaptersOrClauses}.
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+              <div className="p-3 bg-[#F7F7F7] rounded-xl border border-[#E5E5E5] text-xs text-[#777777]">
+                {errorNotebookIds.length > 0
+                  ? `${errorNotebookIds.length} questões guardadas para reconquista imediata.`
+                  : 'Nenhum erro pendente no momento! Continue assim!'}
+              </div>
+
+              <DuoButton
+                variant="secondary"
+                size="sm"
+                fullWidth
+                disabled={errorNotebookIds.length === 0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const missed = ALL_QUESTIONS.filter((q) =>
+                    errorNotebookIds.includes(q.id)
+                  );
+                  handleStartQuestions(missed.length > 0 ? missed : undefined);
+                }}
+              >
+                Reconquistar Erros
+              </DuoButton>
+            </div>
+          </DuoCard>
+
+          {/* Tile 4: Flashcards & Simulados Petrobras 70Q */}
+          <DuoCard interactive onClick={() => onNavigate('simulados')}>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl bg-[#FEF6DC] border border-[#FFC800] flex items-center justify-center text-[#3C3C3C]">
+                  <Swords className="w-5 h-5" />
+                </div>
+                <span className="text-xs font-[var(--font-display)] font-extrabold text-[#3C3C3C] uppercase">
+                  Prova 70 Q.
+                </span>
+              </div>
+
+              <div>
+                <h3 className="font-[var(--font-display)] font-extrabold text-base text-[#3C3C3C]">
+                  Simulados Petrobras
+                </h3>
+                <p className="text-xs text-[#777777] mt-0.5">
+                  Simulação completa no padrão Cesgranrio com cronômetro de 4h30.
+                </p>
+              </div>
+
+              <div className="p-3 bg-[#F7F7F7] rounded-xl border border-[#E5E5E5] text-xs text-[#777777]">
+                20 Questões Básicas (Português/Inglês) + 50 Específicas de Engenharia.
+              </div>
+
+              <DuoButton
+                variant="mastery"
+                size="sm"
+                fullWidth
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onNavigate('simulados');
+                }}
+              >
+                Abrir Simulado Geral
+              </DuoButton>
+            </div>
+          </DuoCard>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // RENDER: RUNNER FLASHCARDS (FSRS-5)
+  // =========================================================================
+  if (practiceMode === 'runner-flashcards') {
+    const card = ALL_FLASHCARDS[currentFlashcardIdx] ?? ALL_FLASHCARDS[0];
+
+    return (
+      <div className="min-h-screen bg-white select-none flex flex-col justify-between pb-32">
+        {/* Top Minimal Bar */}
+        <header className="h-14 px-4 sm:px-6 border-b-2 border-[#E5E5E5] flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setPracticeMode('lobby')}
+            className="w-9 h-9 rounded-xl border border-[#E5E5E5] flex items-center justify-center text-[#777777] hover:text-[#3C3C3C] cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          <div className="flex-1 max-w-xs mx-4">
+            <DuoProgressBar
+              progressRatio={(currentFlashcardIdx + 1) / ALL_FLASHCARDS.length}
+              colorHex="#1CB0F6"
+            />
+          </div>
+
+          <span className="font-mono text-xs font-bold text-[#777777]">
+            {currentFlashcardIdx + 1} / {ALL_FLASHCARDS.length}
+          </span>
+        </header>
+
+        {/* Card Stage */}
+        <main className="max-w-[640px] w-full mx-auto p-4 sm:p-6 space-y-4">
+          <div
+            onClick={() => setFlashcardFlipped((f) => !f)}
+            className="min-h-[260px] p-6 sm:p-8 bg-white border-2 border-[#E5E5E5] border-b-4 border-b-[#D7D7D7] hover:border-[#AFAFAF] rounded-2xl flex flex-col justify-between cursor-pointer transition"
+          >
+            <div className="flex items-center justify-between text-xs font-mono text-[#777777]">
+              <span>Cartão de Memória</span>
+              <span>{flashcardFlipped ? 'Resposta' : 'Pergunta (Toque para Virar)'}</span>
+            </div>
+
+            <div className="py-6 text-center">
+              {!flashcardFlipped ? (
+                <div className="font-[var(--font-sans)] text-base sm:text-lg font-bold text-[#3C3C3C] leading-snug">
+                  <MathMarkdown text={card.promptMarkdown} />
+                </div>
+              ) : (
+                <div className="font-[var(--font-sans)] text-base sm:text-lg text-[#042C60] leading-snug">
+                  <MathMarkdown text={card.answerMarkdown} />
                 </div>
               )}
             </div>
-          </section>
 
-          {/* Optional Scratchpad Column for Calculations */}
-          {showScratchpad && (
-            <aside className="lg:col-span-4 dream-card p-4 space-y-2.5 lg:sticky lg:top-16">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
-                  Folha de Rascunho (Salva Auto)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setScratchText('')}
-                  className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            <div className="text-center text-xs text-[#AFAFAF]">
+              {flashcardFlipped
+                ? 'Avalie abaixo como foi sua lembrança:'
+                : 'Toque para revelar a resposta'}
+            </div>
+          </div>
+        </main>
+
+        {/* Bottom 4 FSRS-5 Rating Buttons */}
+        {flashcardFlipped && (
+          <div className="fixed bottom-0 left-0 right-0 h-24 bg-white border-t-2 border-[#E5E5E5] px-4 sm:px-6 flex items-center justify-center">
+            <div className="max-w-lg w-full grid grid-cols-4 gap-2 text-center text-xs font-[var(--font-display)] font-extrabold uppercase">
+              <button
+                type="button"
+                onClick={() => {
+                  setFlashcardFlipped(false);
+                  setCurrentFlashcardIdx((i) => (i + 1) % ALL_FLASHCARDS.length);
+                }}
+                className="py-3 rounded-xl bg-[#FF4B4B] text-white border-b-4 border-b-[#CC3B3B] active:translate-y-0.5 active:border-b-0 cursor-pointer"
+              >
+                Errei
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFlashcardFlipped(false);
+                  setCurrentFlashcardIdx((i) => (i + 1) % ALL_FLASHCARDS.length);
+                }}
+                className="py-3 rounded-xl bg-[#FF9600] text-white border-b-4 border-b-[#CC7A00] active:translate-y-0.5 active:border-b-0 cursor-pointer"
+              >
+                Difícil
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFlashcardFlipped(false);
+                  setCurrentFlashcardIdx((i) => (i + 1) % ALL_FLASHCARDS.length);
+                }}
+                className="py-3 rounded-xl bg-[#1CB0F6] text-white border-b-4 border-b-[#1899D6] active:translate-y-0.5 active:border-b-0 cursor-pointer"
+              >
+                Bom
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFlashcardFlipped(false);
+                  onEarnGems?.(5, 'Flashcard dominado');
+                  setCurrentFlashcardIdx((i) => (i + 1) % ALL_FLASHCARDS.length);
+                }}
+                className="py-3 rounded-xl bg-[#58CC02] text-white border-b-4 border-b-[#58A700] active:translate-y-0.5 active:border-b-0 cursor-pointer"
+              >
+                Fácil
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // RENDER: RUNNER ZERO-CHROME (1 QUESTION PER SCREEN)
+  // =========================================================================
+  if (!currentQuestion) {
+    return (
+      <div className="p-8 text-center space-y-4">
+        <p className="text-sm text-[#777777]">Nenhuma questão encontrada para este filtro.</p>
+        <DuoButton variant="secondary" onClick={() => setPracticeMode('lobby')}>
+          Voltar ao Lobby
+        </DuoButton>
+      </div>
+    );
+  }
+
+  const progressRatio = (currentIndex + 1) / currentQuestions.length;
+
+  return (
+    <div className="min-h-screen bg-white select-none flex flex-col justify-between pb-36">
+      {/* Top 56px Zero-Chrome Bar */}
+      <header className="sticky top-0 z-20 h-14 bg-white/95 backdrop-blur-xs border-b-2 border-[#E5E5E5] px-4 sm:px-6 flex items-center justify-between gap-4">
+        {/* Exit Button */}
+        <button
+          type="button"
+          onClick={() => setPracticeMode('lobby')}
+          title="Sair da sessão"
+          className="w-9 h-9 rounded-xl border border-[#E5E5E5] flex items-center justify-center text-[#777777] hover:text-[#3C3C3C] cursor-pointer"
+        >
+          <X className="w-5 h-5" />
+        </button>
+
+        {/* Progress Bar (Green 16px) */}
+        <div className="flex-1 max-w-md mx-2">
+          <DuoProgressBar progressRatio={progressRatio} colorHex="#58CC02" />
+        </div>
+
+        {/* Counter */}
+        <span className="font-mono text-xs font-bold text-[#777777] shrink-0">
+          {currentIndex + 1} / {currentQuestions.length}
+        </span>
+      </header>
+
+      {/* Main Focus Corridor (max-width: 680px) */}
+      <main className="max-w-[680px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {/* Question Header & Board Badge */}
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-mono font-bold text-[#777777]">
+            {selectedTopic.code} • Questão #{currentIndex + 1}
+          </span>
+          <span className="px-2.5 py-0.5 rounded-full font-bold bg-[#F7F7F7] text-[#3C3C3C] border border-[#E5E5E5]">
+            {currentQuestion.board || 'CESGRANRIO'} • {currentQuestion.examContext || 'Petrobras'}
+          </span>
+        </div>
+
+        {/* Question Prompt */}
+        <div className="font-[var(--font-sans)] text-base sm:text-lg text-[#3C3C3C] leading-relaxed">
+          <MathMarkdown text={currentQuestion.statementMarkdown} />
+        </div>
+
+        {/* Multiple Choice Options (ChoiceTiles) */}
+        <div className="space-y-3 pt-2">
+          {currentQuestion.options && currentQuestion.options.length > 0 ? (
+            currentQuestion.options.map((optText, idx) => {
+              const keycap = ['A', 'B', 'C', 'D', 'E'][idx] ?? String(idx);
+              const isThisCorrect =
+                currentQuestion.correctIndex !== undefined
+                  ? idx === currentQuestion.correctIndex
+                  : false;
+
+              let tileState: 'neutral' | 'selected' | 'correct' | 'wrong' = 'neutral';
+              if (feedbackState === 'correct') {
+                if (isThisCorrect) tileState = 'correct';
+              } else if (feedbackState === 'wrong') {
+                if (isThisCorrect) tileState = 'correct';
+                if (selectedOption === String(idx)) tileState = 'wrong';
+              } else if (selectedOption === String(idx)) {
+                tileState = 'selected';
+              }
+
+              return (
+                <ChoiceTile
+                  key={idx}
+                  keycap={keycap}
+                  state={tileState}
+                  disabled={feedbackState === 'correct' || feedbackState === 'wrong'}
+                  onClick={() => handleSelectChoice(String(idx))}
                 >
-                  Limpar
-                </button>
-              </div>
-              <textarea
-                value={scratchText}
-                onChange={(e) => setScratchText(e.target.value)}
-                rows={14}
-                placeholder="Escreva seus dados do enunciado, conversões de unidades (MPa, kW, p.u., rad/s) e passagens algébricas... Tudo aqui fica salvo automaticamente!"
-                className="w-full p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--kirby-pink)]"
-              />
-            </aside>
+                  <MathMarkdown text={optText} />
+                </ChoiceTile>
+              );
+            })
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              {(['C', 'E'] as const).map((key) => {
+                const isC = key === 'C';
+                const isThisCorrect = currentQuestion.correctBoolean === isC;
+                let tileState: 'neutral' | 'selected' | 'correct' | 'wrong' = 'neutral';
+                if (feedbackState === 'correct') {
+                  if (isThisCorrect) tileState = 'correct';
+                } else if (feedbackState === 'wrong') {
+                  if (isThisCorrect) tileState = 'correct';
+                  if (selectedOption === key) tileState = 'wrong';
+                } else if (selectedOption === key) {
+                  tileState = 'selected';
+                }
+
+                return (
+                  <ChoiceTile
+                    key={key}
+                    keycap={key}
+                    state={tileState}
+                    disabled={feedbackState === 'correct' || feedbackState === 'wrong'}
+                    onClick={() => handleSelectChoice(key)}
+                  >
+                    <span>{isC ? 'Certo' : 'Errado'}</span>
+                  </ChoiceTile>
+                );
+              })}
+            </div>
           )}
         </div>
-      )}
+      </main>
 
-      {/* NON-DESTRUCTIVE "CONSULTAR RESUMO SEM PARAR O TIMER" SLIDE-OVER MODAL */}
-      {summaryModalOpen && currentMt && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-end"
-          onClick={() => setSummaryModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-2xl h-full bg-[var(--bg-surface)] border-l border-[var(--border-strong)] overflow-y-auto p-6 sm:p-8 space-y-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
+      {/* Bottom Fixed FeedbackSheet */}
+      <FeedbackSheet
+        state={feedbackState}
+        correctAnswerKeycap={
+          currentQuestion.correctIndex !== undefined
+            ? ['A', 'B', 'C', 'D', 'E'][currentQuestion.correctIndex] ?? 'A'
+            : currentQuestion.correctBoolean !== undefined
+            ? currentQuestion.correctBoolean
+              ? 'Certo'
+              : 'Errado'
+            : 'A'
+        }
+        selectedCause={selectedErrorCause}
+        onSelectCause={handleSelectErrorCause}
+        onSkip={handleContinueNext}
+        onCheck={handleCheckAnswer}
+        onContinue={handleContinueNext}
+        onOpenSolutionModal={() => setSolutionModalOpen(true)}
+      />
+
+      {/* Solution & Analytical LaTeX Deduction Modal */}
+      {solutionModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white border-2 border-[#E5E5E5] rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-xl select-none max-h-[85vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-3">
               <div>
-                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-700 bg-emerald-500/10 px-2.5 py-0.5 rounded-full">
-                  ⏱ Timer rodando sem interrupção
+                <span className="font-mono text-xs font-bold text-[#777777]">
+                  Gabarito Comentado • Alternativa{' '}
+                  {currentQuestion.correctIndex !== undefined
+                    ? ['A', 'B', 'C', 'D', 'E'][currentQuestion.correctIndex] ?? ''
+                    : currentQuestion.correctBoolean !== undefined
+                    ? currentQuestion.correctBoolean
+                      ? 'Certo'
+                      : 'Errado'
+                    : ''}
                 </span>
-                <h2 className="font-kirby text-xl font-bold text-[var(--text-primary)] mt-2">
-                  {currentEditalSubject?.title ?? currentMt.title}
-                </h2>
+                <h3 className="font-[var(--font-display)] font-extrabold text-xl text-[#3C3C3C]">
+                  Resolução Passo a Passo
+                </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setSummaryModalOpen(false)}
-                className="p-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--text-primary)] cursor-pointer"
+                onClick={() => setSolutionModalOpen(false)}
+                className="text-[#777777] hover:text-[#3C3C3C] cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            {currentEditalSubject && (
-              <div className="space-y-4">
-                <MathMarkdown
-                  text={currentEditalSubject.bookChapterTextMarkdown}
-                  className="text-sm leading-[1.75] text-[var(--text-primary)]"
-                />
+            <div className="font-[var(--font-sans)] text-sm sm:text-base text-[#3C3C3C] leading-relaxed space-y-3">
+              <MathMarkdown text={currentQuestion.solutionStepsMarkdown.join('\n\n')} />
+            </div>
 
-                <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2">
-                  <div className="text-xs font-bold text-[var(--kirby-pink)]">
-                    Pontos Mais Importantes:
-                  </div>
-                  <ul className="list-disc pl-5 space-y-1 text-xs text-[var(--text-primary)]">
-                    {currentEditalSubject.mostImportantPoints.map((pt, i) => (
-                      <li key={i}>{pt}</li>
-                    ))}
-                  </ul>
-                </div>
+            {/* Exam Tip */}
+            {currentQuestion.trapNote && (
+              <div className="p-3 bg-[#FEF6DC] border border-[#FFC800] rounded-xl text-xs text-[#3C3C3C]">
+                <span className="font-bold text-[#E5A400] block mb-0.5">Pegadinha / Dica de Prova:</span>
+                <span>{currentQuestion.trapNote}</span>
               </div>
             )}
 
-            {/* Equations with On-Click Derivation */}
-            <div className="space-y-3">
-              <div className="text-xs font-bold uppercase tracking-wider text-[var(--kirby-pink)]">
-                Equações (Clique para Ver Dedução)
-              </div>
-              {currentMt.compendium
-                .flatMap((s) => s.keyEquations)
-                .map((eq, idx) => {
-                  const key = `modal-${currentMt.id}-${idx}`;
-                  const isOpen = openModalDerivKey === key;
-                  const deriv = getEquationDerivation(
-                    currentMt.id,
-                    eq.label,
-                    eq.latex,
-                    eq.note
-                  );
-                  return (
-                    <div
-                      key={key}
-                      className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[var(--text-primary)]">
-                          {eq.label}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOpenModalDerivKey(isOpen ? null : key)
-                          }
-                          className="text-[11px] font-bold text-[var(--kirby-pink)] inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          {isOpen ? 'Ocultar Dedução' : 'Ver Dedução'}
-                          {isOpen ? (
-                            <ChevronUp className="w-3 h-3" />
-                          ) : (
-                            <ChevronDown className="w-3 h-3" />
-                          )}
-                        </button>
-                      </div>
-                      <MathBlock latex={eq.latex} />
-                      {isOpen && (
-                        <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2 text-xs">
-                          <div className="text-[var(--text-secondary)]">
-                            <strong>Origem:</strong> {deriv.originPrinciple}
-                          </div>
-                          {deriv.steps.map((st, sIdx) => (
-                            <div
-                              key={sIdx}
-                              className="p-2.5 rounded-lg bg-[var(--bg-surface)] space-y-1"
-                            >
-                              <div className="font-bold">{st.stepTitle}</div>
-                              <div className="text-[var(--text-secondary)]">
-                                {st.explanation}
-                              </div>
-                              <MathBlock latex={st.latex} />
-                            </div>
-                          ))}
-                          <div className="text-[10px] font-mono text-[var(--text-muted)]">
-                            {deriv.verifiedSourceFooter}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-            </div>
-
-            {/* Verified Footer Sources */}
-            <div className="pt-4 border-t border-[var(--border-subtle)] space-y-1.5 text-[11px] text-[var(--text-secondary)]">
-              <div className="font-bold flex items-center gap-1.5 text-[var(--text-primary)]">
-                <BookMarked className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
-                Fontes Verificadas:
-              </div>
-              {currentVerifiedSources.map((src, i) => (
-                <div key={i}>
-                  • <strong>{src.authors}</strong> — <em>{src.bookOrStandardTitle}</em> ({src.chaptersOrClauses}).
-                </div>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setSummaryModalOpen(false)}
-              className="duo-btn-3d w-full py-2.5 rounded-xl bg-[var(--kirby-pink)] border-[var(--kirby-pink-deep)] text-white text-xs font-bold cursor-pointer"
+            <DuoButton
+              variant="instructive"
+              fullWidth
+              onClick={() => setSolutionModalOpen(false)}
             >
-              Voltar para a Questão (Sem Perder o Progresso)
-            </button>
+              Entendido
+            </DuoButton>
           </div>
         </div>
       )}
