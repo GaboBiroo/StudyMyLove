@@ -21,12 +21,12 @@ export interface OllamaFeedbackResponse {
   suggestedNextStep: string;
 }
 
-const OLLAMA_CONFIG_STORAGE_KEY = 'studymylove_ollama_config_v1';
+const OLLAMA_CONFIG_STORAGE_KEY = 'studymylove_ollama_config_v2';
 
 export const DEFAULT_OLLAMA_CONFIG: OllamaConfig = {
   baseUrl: 'http://localhost:11434',
-  preferredTextModel: 'llama3.2',
-  preferredVisionModel: 'llama3.2-vision',
+  preferredTextModel: 'qwen2.5:3b',
+  preferredVisionModel: 'moondream',
 };
 
 export function loadOllamaConfig(): OllamaConfig {
@@ -76,45 +76,52 @@ export function isVisionModelName(name: string): boolean {
 export async function probeOllamaServer(baseUrl: string): Promise<{
   online: boolean;
   models: OllamaModelInfo[];
+  resolvedUrl?: string;
   errorHint?: string;
 }> {
   const cleanUrl = baseUrl.replace(/\/+$/, '');
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 3200);
+  const candidateUrls = Array.from(
+    new Set([
+      cleanUrl,
+      'http://localhost:11434',
+      'http://192.168.100.67:11434',
+      'http://26.65.137.67:11434',
+    ])
+  );
 
-  try {
-    const res = await fetch(`${cleanUrl}/api/tags`, {
-      method: 'GET',
-      signal: controller.signal,
-    });
-    window.clearTimeout(timeout);
-    if (!res.ok) {
-      return {
-        online: false,
-        models: [],
-        errorHint: `Servidor respondeu com HTTP ${res.status}`,
+  for (const url of candidateUrls) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 2800);
+    try {
+      const res = await fetch(`${url}/api/tags`, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      window.clearTimeout(timeout);
+      if (!res.ok) continue;
+
+      const data = (await res.json()) as {
+        models?: Array<{ name: string; size?: number }>;
       };
+      const models: OllamaModelInfo[] = (data.models ?? []).map((m) => ({
+        name: m.name,
+        isVisionCapable: isVisionModelName(m.name),
+        sizeLabel: m.size
+          ? `${(m.size / (1024 * 1024 * 1024)).toFixed(1)} GB`
+          : 'Local',
+      }));
+      return { online: true, models, resolvedUrl: url };
+    } catch {
+      window.clearTimeout(timeout);
     }
-    const data = (await res.json()) as {
-      models?: Array<{ name: string; size?: number }>;
-    };
-    const models: OllamaModelInfo[] = (data.models ?? []).map((m) => ({
-      name: m.name,
-      isVisionCapable: isVisionModelName(m.name),
-      sizeLabel: m.size
-        ? `${(m.size / (1024 * 1024 * 1024)).toFixed(1)} GB`
-        : 'Local',
-    }));
-    return { online: true, models };
-  } catch {
-    window.clearTimeout(timeout);
-    return {
-      online: false,
-      models: [],
-      errorHint:
-        'Ollama não detectado em execução local (ou OLLAMA_ORIGINS="*" não habilitado). Usando Motor Pedagógico Integrado!',
-    };
   }
+
+  return {
+    online: false,
+    models: [],
+    errorHint:
+      'Ollama não detectado em execução local (ou OLLAMA_ORIGINS="*" não habilitado). Usando Motor Pedagógico Integrado!',
+  };
 }
 
 export function stripDataUrlPrefix(dataUrl: string): string {
@@ -193,38 +200,60 @@ Indique exatamente o que ela deve fazer nos próximos 20 minutos para subir de n
   }
 
   const hasImage = Boolean(canvasDataUrl && canvasStrokeCount > 0);
-  const targetModel = hasImage
-    ? config.preferredVisionModel
-    : config.preferredTextModel;
-
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 18000);
+  const cleanUrl = config.baseUrl.replace(/\/+$/, '');
 
   try {
-    const cleanUrl = config.baseUrl.replace(/\/+$/, '');
-    const messagePayload: {
-      role: 'user';
-      content: string;
-      images?: string[];
-    } = {
-      role: 'user',
-      content: userPrompt,
-    };
-
+    let visionObservation = '';
     if (hasImage && canvasDataUrl) {
-      messagePayload.images = [stripDataUrlPrefix(canvasDataUrl)];
+      const visionController = new AbortController();
+      const visionTimeout = window.setTimeout(() => visionController.abort(), 16000);
+      try {
+        const visionRes = await fetch(`${cleanUrl}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: visionController.signal,
+          body: JSON.stringify({
+            model: config.preferredVisionModel || 'moondream',
+            stream: false,
+            messages: [
+              {
+                role: 'user',
+                content:
+                  'Describe any handwritten notes, diagrams, arrows, formulas, or sketches visible on this study notebook page.',
+                images: [stripDataUrlPrefix(canvasDataUrl)],
+              },
+            ],
+          }),
+        });
+        window.clearTimeout(visionTimeout);
+        if (visionRes.ok) {
+          const vJson = (await visionRes.json()) as {
+            message?: { content?: string };
+          };
+          visionObservation = vJson.message?.content?.trim() || '';
+        }
+      } catch {
+        window.clearTimeout(visionTimeout);
+      }
     }
 
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 22000);
+    const enrichedUserPrompt = visionObservation
+      ? `${userPrompt}\n\n[Leitura Visual da Lousa Apple Pencil (${config.preferredVisionModel})]: "${visionObservation}"`
+      : userPrompt;
+
+    const textModel = config.preferredTextModel || 'qwen2.5:3b';
     const res = await fetch(`${cleanUrl}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
       body: JSON.stringify({
-        model: targetModel,
+        model: textModel,
         stream: false,
         messages: [
           { role: 'system', content: systemPrompt },
-          messagePayload,
+          { role: 'user', content: enrichedUserPrompt },
         ],
       }),
     });
@@ -239,7 +268,9 @@ Indique exatamente o que ela deve fazer nos próximos 20 minutos para subir de n
       if (content) {
         return {
           source: 'ollama-live',
-          modelUsed: targetModel,
+          modelUsed: visionObservation
+            ? `${config.preferredVisionModel} + ${textModel}`
+            : textModel,
           timestampISO: new Date().toISOString(),
           markdownFeedback: content,
           checklistCovered: keyEqs.slice(0, 3),
@@ -249,7 +280,7 @@ Indique exatamente o que ela deve fazer nos próximos 20 minutos para subir de n
       }
     }
   } catch {
-    window.clearTimeout(timeout);
+    // Fallback below
   }
 
   // Fallback Pedagógico Inteligente Offline (funciona 100% no iPad mesmo sem servidor local ligado)

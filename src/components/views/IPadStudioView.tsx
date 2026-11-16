@@ -143,6 +143,11 @@ export const ApplePencilNotebookCanvas: React.FC<
       if (!mounted) return;
       setOllamaOnline(res.online);
       setInstalledModels(res.models);
+      if (res.online && res.resolvedUrl && res.resolvedUrl !== ollamaCfg.baseUrl) {
+        const nextCfg = { ...ollamaCfg, baseUrl: res.resolvedUrl };
+        setOllamaCfg(nextCfg);
+        saveOllamaConfig(nextCfg);
+      }
     });
     return () => {
       mounted = false;
