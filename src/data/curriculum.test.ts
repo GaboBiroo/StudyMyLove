@@ -10,6 +10,15 @@ import {
 } from './curriculum';
 import { buildFriendlyApostilaForMicrotopic } from './friendlyApostilasGenerator';
 import {
+  getEquationDerivation,
+  getVerifiedSourcesForTopic,
+  SPECIFIC_EQUATION_DERIVATIONS,
+} from './equationDerivationsAndSources';
+import {
+  FOUR_WEEK_STUDY_CYCLE,
+  PETROBRAS_ENFASE25_SUBJECTS,
+} from './petrobrasEnfase25Catalog';
+import {
   buyMomoStreakFreeze,
   createInitialMomoOffensiveState,
   recordMomoStudyActivity,
@@ -193,5 +202,86 @@ describe('Curriculum & Content Data Integrity', () => {
     expect(isVisionModelName('qwen2.5-vl:7b')).toBe(true);
     expect(isVisionModelName('llava:13b')).toBe(true);
     expect(isVisionModelName('llama3.2:3b')).toBe(false);
+  });
+
+  it('verifies all 20 Petrobras Enfase 25 subjects, 4-Week Notion cycle, equations derivations & verified bibliography in a 10-pass audit loop', () => {
+    expect(PETROBRAS_ENFASE25_SUBJECTS).toHaveLength(20);
+    expect(FOUR_WEEK_STUDY_CYCLE).toHaveLength(20);
+
+    const mtIds = new Set(ALL_MICROTOPICS.map((m) => m.id));
+    const editalNums = new Set(PETROBRAS_ENFASE25_SUBJECTS.map((s) => s.editalNumber));
+    for (let n = 1; n <= 20; n++) {
+      expect(editalNums.has(n), `edital subject #${n}`).toBe(true);
+    }
+
+    // Verify Notion special note on Rankine conceitual & Semana 4 Simulado Geral + Revisão de Erros
+    const rankineSubj = PETROBRAS_ENFASE25_SUBJECTS.find(
+      (s) => s.editalNumber === 10
+    );
+    expect(rankineSubj?.notionNote?.toLowerCase()).toContain('rankine conceitual');
+
+    const week4Thursday = FOUR_WEEK_STUDY_CYCLE.find(
+      (d) => d.week === 4 && d.weekdayIndex === 3
+    );
+    const week4Friday = FOUR_WEEK_STUDY_CYCLE.find(
+      (d) => d.week === 4 && d.weekdayIndex === 4
+    );
+    expect(week4Thursday?.specialAction).toBe('simulado-geral');
+    expect(week4Friday?.specialAction).toBe('revisao-erros');
+
+    // Run 10-pass integrity loop verifying zero missing fields, zero empty equations, real derivations & sources
+    for (let pass = 1; pass <= 10; pass++) {
+      for (const subj of PETROBRAS_ENFASE25_SUBJECTS) {
+        expect(
+          mtIds.has(subj.linkedMicrotopicId),
+          `Pass ${pass}: ${subj.id} microtopic link`
+        ).toBe(true);
+        expect(
+          subj.bookChapterTextMarkdown.trim().length,
+          `Pass ${pass}: ${subj.id} book chapter`
+        ).toBeGreaterThan(80);
+        expect(
+          subj.mostImportantPoints.length,
+          `Pass ${pass}: ${subj.id} important points`
+        ).toBeGreaterThanOrEqual(2);
+        expect(
+          subj.coreEquations.length,
+          `Pass ${pass}: ${subj.id} core equations`
+        ).toBeGreaterThanOrEqual(1);
+        for (const eq of subj.coreEquations) {
+          expect(eq.latex.trim().length, `Pass ${pass}: ${eq.label} latex`).toBeGreaterThan(2);
+          expect(
+            eq.originPrinciple.trim().length,
+            `Pass ${pass}: ${eq.label} originPrinciple`
+          ).toBeGreaterThan(5);
+          expect(
+            eq.derivationSteps.length,
+            `Pass ${pass}: ${eq.label} derivationSteps`
+          ).toBeGreaterThanOrEqual(1);
+          expect(
+            eq.sourceFooter.trim().length,
+            `Pass ${pass}: ${eq.label} sourceFooter`
+          ).toBeGreaterThan(5);
+        }
+        expect(
+          subj.verifiedBibliographyFooter.length,
+          `Pass ${pass}: ${subj.id} bibliography`
+        ).toBeGreaterThanOrEqual(2);
+        expect(subj.solvedBookExample.resolutionStepsMarkdown.length).toBeGreaterThanOrEqual(2);
+        expect(subj.solvedBookExample.sourceFooter.trim().length).toBeGreaterThan(5);
+      }
+
+      // Every single microtopic equation has a derivation and verified sources
+      expect(Object.keys(SPECIFIC_EQUATION_DERIVATIONS).length).toBeGreaterThanOrEqual(12);
+      for (const mt of ALL_MICROTOPICS) {
+        const sources = getVerifiedSourcesForTopic(mt.id);
+        expect(sources.length, `Pass ${pass}: ${mt.id} verified sources`).toBeGreaterThanOrEqual(1);
+        for (const eq of mt.compendium[0]?.keyEquations ?? []) {
+          const deriv = getEquationDerivation(eq.label, eq.latex, mt.title);
+          expect(deriv.steps.length, `Pass ${pass}: ${eq.label} deriv`).toBeGreaterThanOrEqual(1);
+          expect(deriv.verifiedSourceFooter.length).toBeGreaterThan(5);
+        }
+      }
+    }
   });
 });

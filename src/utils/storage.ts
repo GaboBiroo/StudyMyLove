@@ -20,6 +20,55 @@ import type {
 const STORAGE_KEY = 'studymylove_thaisa_zeroed_v3';
 const ACTIVE_SIMULADO_STORAGE_KEY = 'studymylove_active_simulado_v1';
 const EXERCISE_SESSION_STORAGE_KEY = 'studymylove_exercise_session_v1';
+const ERROR_NOTEBOOK_KEY = 'studymylove_tec_error_notebook_v1';
+const VIDEO_DAILY_MINUTES_KEY = 'studymylove_video_daily_min_v1';
+
+export function loadErrorNotebookIds(): string[] {
+  try {
+    const raw = localStorage.getItem(ERROR_NOTEBOOK_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveErrorNotebookIds(ids: string[]): void {
+  try {
+    localStorage.setItem(ERROR_NOTEBOOK_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadVideoMinutesToday(): number {
+  try {
+    const raw = localStorage.getItem(VIDEO_DAILY_MINUTES_KEY);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as { dateISO: string; minutes: number };
+    const today = new Date().toISOString().slice(0, 10);
+    if (parsed?.dateISO !== today) return 0;
+    return Number(parsed.minutes) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function addVideoMinutesToday(deltaMinutes: number): number {
+  const today = new Date().toISOString().slice(0, 10);
+  const current = loadVideoMinutesToday();
+  const next = Math.max(0, current + deltaMinutes);
+  try {
+    localStorage.setItem(
+      VIDEO_DAILY_MINUTES_KEY,
+      JSON.stringify({ dateISO: today, minutes: next })
+    );
+  } catch {
+    // Ignore
+  }
+  return next;
+}
 
 export interface SavedSimuladoSessionState {
   session: {

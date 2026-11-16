@@ -14,6 +14,7 @@ import {
   PanelLeftOpen,
   Pause,
   Play,
+  PlayCircle,
   RotateCcw,
   Search,
   Sparkles,
@@ -37,6 +38,7 @@ import { MatrixView } from './components/views/MatrixView';
 import { MomoOffensiveView } from './components/views/MomoOffensiveView';
 import { RoutineView } from './components/views/RoutineView';
 import { SimuladosView } from './components/views/SimuladosView';
+import { VideosView } from './components/views/VideosView';
 import {
   ALL_FLASHCARDS,
   ALL_MICROTOPICS,
@@ -74,26 +76,43 @@ const NAV_GROUPS: Array<{
   }>;
 }> = [
   {
-    groupLabel: 'Trilha & Prática',
+    groupLabel: 'Fluxo de Estudo (1 Página por Vez)',
     items: [
       {
         id: 'dashboard',
-        label: 'Aprender (Cursos)',
-        subtitle: 'Trilha separada por Cursos',
+        label: 'Roteiro de Hoje (4 Sem.)',
+        subtitle: '1 matéria por dia (Notion)',
         icon: Home,
       },
       {
         id: 'biblioteca',
-        label: 'Apostilas & Aulas',
-        subtitle: 'Teoria do Básico ao Avançado',
+        label: '1. Matéria Escrita (Livro)',
+        subtitle: 'Resumo, Deduções & Fontes',
         icon: BookOpen,
       },
       {
         id: 'exercicios',
-        label: 'Praticar Questões',
-        subtitle: '600 questões por matéria',
+        label: '2. Questões (TEC)',
+        subtitle: 'Caderno de Erros & Gabarito',
         icon: Zap,
       },
+      {
+        id: 'videoaulas',
+        label: '3. Videoaulas (1h/dia)',
+        subtitle: 'Cursinho Extra em Ordem',
+        icon: PlayCircle,
+      },
+      {
+        id: 'simulados',
+        label: 'Simulados Petrobras',
+        subtitle: 'Prova 70 Q. ou Sem Tempo',
+        icon: Swords,
+      },
+    ],
+  },
+  {
+    groupLabel: 'Revisão & Ferramentas',
+    items: [
       {
         id: 'auto-revisao',
         label: 'Revisar Cartões',
@@ -101,22 +120,11 @@ const NAV_GROUPS: Array<{
         icon: Brain,
       },
       {
-        id: 'simulados',
-        label: 'Simulados',
-        subtitle: 'Sem tempo ou por Curso',
-        icon: Swords,
-      },
-      {
         id: 'ofensiva',
         label: 'Ofensiva & Vales 🎁',
         subtitle: 'Foguinho, Bloqueio & Prêmios',
         icon: Flame,
       },
-    ],
-  },
-  {
-    groupLabel: 'Mais Ferramentas',
-    items: [
       {
         id: 'ipad-studio',
         label: 'Caderno iPad ✏️',
@@ -331,6 +339,12 @@ export function App() {
     setActiveView(view);
     setMobileMenuOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Starting the study session activates the persistent timer and opens Step 1 (Book Page)
+  const handleStartStudyStep1 = (microtopicId: string) => {
+    setTimerRunning(true);
+    handleNavigate('biblioteca', microtopicId);
   };
 
   const trackMicrotopics = useMemo(
@@ -792,6 +806,7 @@ export function App() {
               activeCourseId={activeCourseId}
               onSelectCourse={handleSelectCourse}
               deviceMode={effectiveDeviceMode}
+              onStartStudyStep1={handleStartStudyStep1}
             />
           )}
           {activeView === 'ofensiva' && (
@@ -826,6 +841,13 @@ export function App() {
               onNavigate={handleNavigate}
               deviceMode={effectiveDeviceMode}
               onEarnGems={handleEarnGems}
+            />
+          )}
+          {activeView === 'videoaulas' && (
+            <VideosView
+              profile={profile}
+              onUpdateProfile={handleUpdateProfile}
+              onNavigate={handleNavigate}
             />
           )}
           {activeView === 'exercicios' && (

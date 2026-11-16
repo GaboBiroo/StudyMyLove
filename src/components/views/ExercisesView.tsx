@@ -1,16 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  BookMarked,
   BookOpen,
+  Bookmark,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   HelpCircle,
   PenLine,
   Save,
+  Scissors,
   ShieldAlert,
   Tag,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -18,12 +24,21 @@ import {
   ALL_QUESTIONS,
   getMicrotopicsForTrack,
 } from '../../data/curriculum';
-import { PLANETS } from '../../data/planetsAndCopyAbilities';
+import {
+  getEquationDerivation,
+  getVerifiedSourcesForTopic,
+} from '../../data/equationDerivationsAndSources';
+import {
+  getEnfase25SubjectForMicrotopic,
+  PETROBRAS_ENFASE25_SUBJECTS,
+} from '../../data/petrobrasEnfase25Catalog';
 import { classifyEngineerLevel } from '../../engine/psychometrics';
 import {
   applyErrorTagToLastAttempt,
+  loadErrorNotebookIds,
   loadSavedExerciseSession,
   recordQuestionAttempt,
+  saveErrorNotebookIds,
   saveExerciseSession,
 } from '../../utils/storage';
 import type {
@@ -32,8 +47,7 @@ import type {
   ExerciseQuestion,
   UserStudyProfile,
 } from '../../types/study';
-import { CopyAbilityBadge } from '../KirbyArtwork';
-import { MathMarkdown } from '../MathMarkdown';
+import { MathBlock, MathMarkdown } from '../MathMarkdown';
 import type { AppViewId } from './DashboardView';
 
 interface ExercisesViewProps {
@@ -85,7 +99,6 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
   profile,
   initialMicrotopicFilter = 'all',
   onUpdateProfile,
-  onNavigate,
   onEarnGems,
 }) => {
   const savedSession = useMemo(() => loadSavedExerciseSession(), []);
@@ -129,6 +142,16 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
   const [onlyUnresolved, setOnlyUnresolved] = useState<boolean>(
     () => savedSession?.onlyUnresolved ?? false
   );
+  const [onlyErrorNotebook, setOnlyErrorNotebook] = useState<boolean>(false);
+  const [errorNotebookIds, setErrorNotebookIds] = useState<string[]>(() =>
+    loadErrorNotebookIds()
+  );
+  const [crossedOutMap, setCrossedOutMap] = useState<Record<number, boolean>>({});
+  const [tecBottomTab, setTecBottomTab] = useState<'comentario' | 'resumo' | 'fontes'>(
+    'comentario'
+  );
+  const [summaryModalOpen, setSummaryModalOpen] = useState(false);
+  const [openModalDerivKey, setOpenModalDerivKey] = useState<string | null>(null);
   const [showScratchpad, setShowScratchpad] = useState(false);
   const [scratchText, setScratchText] = useState<string>(
     () => savedSession?.scratchText ?? ''
@@ -198,6 +221,9 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
       if (onlyUnresolved) {
         if (questionStatusMap.get(q.id) === true) return false;
       }
+      if (onlyErrorNotebook) {
+        if (!errorNotebookIds.includes(q.id)) return false;
+      }
 
       if (difficultyLadder === 'easy-only') {
         if (q.irt.b > -0.15) return false;
@@ -223,6 +249,8 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
     boardFilter,
     typeFilter,
     onlyUnresolved,
+    onlyErrorNotebook,
+    errorNotebookIds,
     questionStatusMap,
     difficultyLadder,
   ]);
@@ -299,9 +327,28 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
     setCurrentIdx(bounded);
     setSelectedMcqIdx(null);
     setSelectedBool(null);
+    setCrossedOutMap({});
+    setTecBottomTab('comentario');
     setWasGuess(false);
     setSubmissionFeedback(null);
     setElapsedSec(0);
+  };
+
+  const handleToggleErrorNotebook = (qId: string) => {
+    const exists = errorNotebookIds.includes(qId);
+    const next = exists
+      ? errorNotebookIds.filter((id) => id !== qId)
+      : [...errorNotebookIds, qId];
+    setErrorNotebookIds(next);
+    saveErrorNotebookIds(next);
+  };
+
+  const handleToggleCrossOut = (optIdx: number) => {
+    if (isSubmittedForCurrent) return;
+    setCrossedOutMap((prev) => ({
+      ...prev,
+      [optIdx]: !prev[optIdx],
+    }));
   };
 
   const handleFilterResetIndex = () => {
@@ -385,6 +432,20 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
   const currentMtProgress = currentQuestion
     ? profile.microtopics[currentQuestion.microtopicId]
     : undefined;
+  const currentEditalSubject = useMemo(
+    () =>
+      currentQuestion
+        ? getEnfase25SubjectForMicrotopic(currentQuestion.microtopicId)
+        : undefined,
+    [currentQuestion]
+  );
+  const currentVerifiedSources = useMemo(
+    () =>
+      currentQuestion
+        ? getVerifiedSourcesForTopic(currentQuestion.microtopicId)
+        : [],
+    [currentQuestion]
+  );
 
   const isSubmittedForCurrent =
     Boolean(currentQuestion) &&
@@ -416,41 +477,40 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
           {/* Course + Unit + Difficulty Selectors */}
           <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
             <select
-              aria-label="Filtrar por Curso"
-              value={courseFilter}
-              onChange={(e) => {
-                setCourseFilter(e.target.value);
-                setMicrotopicFilter('all');
-                handleFilterResetIndex();
-              }}
-              className="px-3 py-1.5 text-xs font-bold rounded-xl border border-[var(--border-strong)] bg-[var(--kirby-pink-soft)]/60 text-[var(--text-primary)] focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
-            >
-              <option value="all">📚 Todos os 7 Cursos</option>
-              {PLANETS.map((p, i) => (
-                <option key={p.id} value={p.id}>
-                  Curso {i + 1}: {p.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filtrar por Unidade"
+              aria-label="Filtrar por Matéria do Edital Petrobras Ênfase 25"
               value={microtopicFilter}
               onChange={(e) => {
                 setMicrotopicFilter(e.target.value);
                 handleFilterResetIndex();
               }}
-              className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] max-w-xs truncate focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
+              className="px-3 py-1.5 text-xs font-bold rounded-xl border border-[var(--border-strong)] bg-[var(--kirby-pink-soft)]/60 text-[var(--text-primary)] max-w-xs truncate focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
             >
               <option value="all">
-                Todas as Unidades ({courseTopics.length} unid.)
+                📋 Todas do Edital ({filteredQuestions.length.toLocaleString('pt-BR')} questões)
               </option>
-              {courseTopics.map((mt) => (
-                <option key={mt.id} value={mt.id}>
-                  {mt.code} — {mt.title}
+              {PETROBRAS_ENFASE25_SUBJECTS.map((subj) => (
+                <option key={subj.id} value={subj.linkedMicrotopicId}>
+                  {subj.title} (600+ q.)
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyErrorNotebook((v) => !v);
+                handleFilterResetIndex();
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 cursor-pointer transition ${
+                onlyErrorNotebook
+                  ? 'bg-amber-100 text-amber-900 border-amber-400'
+                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--kirby-pink)]'
+              }`}
+              title="Filtrar apenas questões salvas no seu Caderno de Erros (estilo TEC Concursos)"
+            >
+              <Bookmark className="w-3.5 h-3.5" />
+              <span>Caderno de Erros ({errorNotebookIds.length})</span>
+            </button>
 
             <select
               aria-label="Nível de dificuldade"
@@ -691,11 +751,13 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
           <button
             type="button"
             onClick={() => {
+              setCourseFilter('all');
               setMicrotopicFilter('all');
               setCategoryFilter('all');
               setBoardFilter('all');
               setTypeFilter('all');
               setOnlyUnresolved(false);
+              setOnlyErrorNotebook(false);
               handleFilterResetIndex();
             }}
             className="dream-btn-primary px-4 py-1.5 text-xs cursor-pointer"
@@ -712,344 +774,489 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
           <section
             className={`${
               showScratchpad ? 'lg:col-span-8' : ''
-            } dream-card p-5 sm:p-6 space-y-5`}
+            } dream-card overflow-hidden`}
           >
-            {/* Question Metadata Header */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-[var(--kirby-pink)] text-white">
-                  Q{safeIdx + 1}/{filteredQuestions.length.toLocaleString('pt-BR')}
-                </span>
-                <span className="text-xs font-semibold px-2.5 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)]">
-                  {currentQuestion.board} • {currentQuestion.examContext}
-                </span>
-                {currentMt && (
-                  <>
-                    <CopyAbilityBadge ability={currentMt.copyAbility} />
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('biblioteca', currentMt.id)}
-                      className="text-xs font-semibold px-2.5 py-0.5 rounded bg-[var(--bg-elevated)] hover:border-[var(--kirby-pink)] text-[var(--text-secondary)] border border-[var(--border-subtle)] inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <BookOpen className="w-3 h-3 text-[var(--kirby-pink)]" />
-                      {currentMt.code}: Abrir Teoria
-                    </button>
-                  </>
-                )}
+            {/* TEC Concursos Clean Top Breadcrumb + Question Actions */}
+            <div className="px-5 sm:px-6 py-3.5 bg-[var(--bg-elevated)] border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2.5">
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-[11px] font-mono text-[var(--text-secondary)] flex flex-wrap items-center gap-1.5">
+                  <span className="font-bold text-[var(--kirby-pink)]">
+                    #{currentQuestion.id.toUpperCase()}
+                  </span>
+                  <span>•</span>
+                  <span>
+                    {currentEditalSubject?.title ?? currentMt?.title ?? 'Engenharia'}
+                  </span>
+                  <span>›</span>
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    {currentQuestion.board}
+                  </span>
+                </div>
+                <div className="text-xs text-[var(--text-muted)] truncate">
+                  {currentQuestion.examContext}
+                </div>
               </div>
 
-              <div className="flex items-center gap-1.5 text-xs font-mono text-[var(--text-secondary)]">
-                <Clock className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
-                <span className="font-bold text-[var(--text-primary)]">
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                {/* Ver Resumo SEM Parar Timer (Audio Requirement!) */}
+                <button
+                  type="button"
+                  onClick={() => setSummaryModalOpen(true)}
+                  className="px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] hover:border-[var(--kirby-pink)] border border-[var(--border-strong)] text-xs font-bold text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+                  title="Abrir resumo teórico e deduções de equações sem interromper o timer!"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
+                  <span>Consultar Resumo (Timer continua)</span>
+                </button>
+
+                {/* Salvar no Caderno de Erros (TEC Concursos) */}
+                <button
+                  type="button"
+                  onClick={() => handleToggleErrorNotebook(currentQuestion.id)}
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition ${
+                    errorNotebookIds.includes(currentQuestion.id)
+                      ? 'bg-amber-100 text-amber-900 border-amber-400'
+                      : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--kirby-pink)]'
+                  }`}
+                  title="Salvar no Caderno de Erros (Revisão da Semana)"
+                >
+                  <Bookmark className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">
+                    {errorNotebookIds.includes(currentQuestion.id)
+                      ? 'Salva no Caderno'
+                      : 'Caderno'}
+                  </span>
+                </button>
+
+                <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] inline-flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-[var(--kirby-pink)]" />
                   {Math.floor(elapsedSec / 60)}:
                   {String(elapsedSec % 60).padStart(2, '0')}
                 </span>
+              </div>
+            </div>
+
+            <div className="p-5 sm:p-7 space-y-5">
+              {/* Sub-header Index Counter */}
+              <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
                 <span>
-                  / {Math.round(currentQuestion.recommendedTimeSec / 60)}m
+                  Questão <strong className="text-[var(--text-primary)]">{safeIdx + 1}</strong> de{' '}
+                  <strong>{filteredQuestions.length.toLocaleString('pt-BR')}</strong>
                 </span>
+                <span>Tempo sugerido: {Math.round(currentQuestion.recommendedTimeSec / 60)} min</span>
               </div>
-            </div>
 
-            {/* Question Statement */}
-            <div className="p-4 sm:p-5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
-              <MathMarkdown
-                text={currentQuestion.statementMarkdown}
-                className="text-sm sm:text-[15px] leading-relaxed"
-              />
-            </div>
-
-            {/* Options */}
-            {currentQuestion.questionType === 'mcq5' &&
-            currentQuestion.options ? (
-              <div className="space-y-2">
-                {currentQuestion.options.map((opt, idx) => {
-                  const letter = ['A', 'B', 'C', 'D', 'E'][idx];
-                  const isSelected = selectedMcqIdx === idx;
-                  const isCorrectOpt = currentQuestion.correctIndex === idx;
-
-                  let cls =
-                    'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]';
-                  if (isSubmittedForCurrent) {
-                    if (isCorrectOpt) {
-                      cls =
-                        'bg-emerald-500/15 border-emerald-500 text-[var(--text-primary)]';
-                    } else if (isSelected && !isCorrectOpt) {
-                      cls =
-                        'bg-rose-500/15 border-rose-500 text-[var(--text-primary)]';
-                    } else {
-                      cls =
-                        'bg-[var(--bg-surface)] border-[var(--border-subtle)] opacity-60';
-                    }
-                  } else if (isSelected) {
-                    cls =
-                      'bg-[var(--kirby-pink-soft)] border-[var(--kirby-pink)] text-[var(--text-primary)]';
-                  }
-
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      disabled={isSubmittedForCurrent}
-                      onClick={() => setSelectedMcqIdx(idx)}
-                      className={`w-full text-left p-3 rounded-lg border transition flex items-start gap-3 cursor-pointer disabled:cursor-default ${cls}`}
-                    >
-                      <span className="shrink-0 w-6 h-6 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono font-bold text-xs flex items-center justify-center text-[var(--text-primary)]">
-                        {letter}
-                      </span>
-                      <div className="flex-1 text-sm">
-                        <MathMarkdown text={opt} />
-                      </div>
-                    </button>
-                  );
-                })}
+              {/* Enunciado (Clean Reading Column) */}
+              <div className="text-sm sm:text-[15.5px] leading-[1.75] text-[var(--text-primary)]">
+                <MathMarkdown text={currentQuestion.statementMarkdown} />
               </div>
-            ) : (
-              <div className="space-y-2.5">
-                <div className="text-xs text-[var(--text-secondary)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-lg px-3 py-2 flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 shrink-0 text-[var(--warp-gold)]" />
-                  Item estilo Cebraspe: 1 erro anula 1 acerto (-1 ponto líquido).
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {[true, false].map((boolVal) => {
-                    const label = boolVal ? 'CERTO (C)' : 'ERRADO (E)';
-                    const isSelected = selectedBool === boolVal;
-                    const isCorrectVal =
-                      currentQuestion.correctBoolean === boolVal;
+
+              {/* Options — Model TEC Concursos with Scissor Strike-Out (✂️) */}
+              {currentQuestion.questionType === 'mcq5' &&
+              currentQuestion.options ? (
+                <div className="space-y-2">
+                  {currentQuestion.options.map((opt, idx) => {
+                    const letter = ['A', 'B', 'C', 'D', 'E'][idx];
+                    const isSelected = selectedMcqIdx === idx;
+                    const isCorrectOpt = currentQuestion.correctIndex === idx;
+                    const isCrossed = Boolean(crossedOutMap[idx]);
+
                     let cls =
                       'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]';
                     if (isSubmittedForCurrent) {
-                      if (isCorrectVal) {
+                      if (isCorrectOpt) {
                         cls =
                           'bg-emerald-500/15 border-emerald-500 text-[var(--text-primary)]';
-                      } else if (isSelected && !isCorrectVal) {
+                      } else if (isSelected && !isCorrectOpt) {
                         cls =
                           'bg-rose-500/15 border-rose-500 text-[var(--text-primary)]';
+                      } else {
+                        cls =
+                          'bg-[var(--bg-surface)] border-[var(--border-subtle)] opacity-60';
                       }
                     } else if (isSelected) {
                       cls =
-                        'bg-[var(--kirby-pink-soft)] border-[var(--kirby-pink)] text-[var(--text-primary)]';
+                        'bg-[var(--kirby-pink-soft)] border-2 border-[var(--kirby-pink)] text-[var(--text-primary)]';
                     }
 
                     return (
-                      <button
-                        key={String(boolVal)}
-                        type="button"
-                        disabled={isSubmittedForCurrent}
-                        onClick={() => setSelectedBool(boolVal)}
-                        className={`p-3.5 rounded-lg border font-bold text-sm transition cursor-pointer disabled:cursor-default ${cls}`}
+                      <div
+                        key={idx}
+                        className={`rounded-xl border transition flex items-stretch gap-2 p-2.5 ${cls}`}
                       >
-                        {label}
-                      </button>
+                        {/* TEC Scissor / Strike-out Button */}
+                        {!isSubmittedForCurrent && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleCrossOut(idx)}
+                            title={
+                              isCrossed
+                                ? 'Desfazer risco'
+                                : 'Riscar alternativa (tesourinha TEC)'
+                            }
+                            className={`px-1.5 rounded-lg flex items-center justify-center transition cursor-pointer shrink-0 ${
+                              isCrossed
+                                ? 'bg-rose-100 text-rose-700'
+                                : 'text-[var(--text-muted)] hover:text-[var(--kirby-pink)] hover:bg-[var(--bg-elevated)]'
+                            }`}
+                          >
+                            <Scissors className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={isSubmittedForCurrent}
+                          onClick={() => setSelectedMcqIdx(idx)}
+                          className={`flex-1 text-left flex items-start gap-3 cursor-pointer disabled:cursor-default ${
+                            isCrossed && !isSubmittedForCurrent
+                              ? 'line-through opacity-45'
+                              : ''
+                          }`}
+                        >
+                          <span
+                            className={`shrink-0 w-7 h-7 rounded-full font-mono font-bold text-xs flex items-center justify-center border ${
+                              isSelected
+                                ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink-deep)]'
+                                : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)]'
+                            }`}
+                          >
+                            {letter}
+                          </span>
+                          <div className="flex-1 text-sm pt-0.5">
+                            <MathMarkdown text={opt} />
+                          </div>
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
-              </div>
-            )}
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="text-xs text-[var(--text-secondary)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-lg px-3 py-2 flex items-center gap-2">
+                    <ShieldAlert className="w-4 h-4 shrink-0 text-[var(--warp-gold)]" />
+                    Item estilo Cebraspe: 1 erro anula 1 acerto (-1 ponto líquido).
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {[true, false].map((boolVal) => {
+                      const label = boolVal ? 'CERTO (C)' : 'ERRADO (E)';
+                      const isSelected = selectedBool === boolVal;
+                      const isCorrectVal =
+                        currentQuestion.correctBoolean === boolVal;
+                      let cls =
+                        'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]';
+                      if (isSubmittedForCurrent) {
+                        if (isCorrectVal) {
+                          cls =
+                            'bg-emerald-500/15 border-emerald-500 text-[var(--text-primary)]';
+                        } else if (isSelected && !isCorrectVal) {
+                          cls =
+                            'bg-rose-500/15 border-rose-500 text-[var(--text-primary)]';
+                        }
+                      } else if (isSelected) {
+                        cls =
+                          'bg-[var(--kirby-pink-soft)] border-2 border-[var(--kirby-pink)] text-[var(--text-primary)]';
+                      }
 
-            {/* Submit / Navigation Footer */}
-            {!isSubmittedForCurrent ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
-                <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={wasGuess}
-                    onChange={(e) => setWasGuess(e.target.checked)}
-                  />
-                  <HelpCircle className="w-3.5 h-3.5 text-[var(--warp-gold)]" />
-                  Marcar se respondeu com dúvida / chute
-                </label>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => goToIndex(safeIdx - 1)}
-                    disabled={safeIdx === 0}
-                    className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" /> Anterior
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSubmit}
-                    disabled={
-                      currentQuestion.questionType === 'mcq5'
-                        ? selectedMcqIdx === null
-                        : selectedBool === null
-                    }
-                    className="dream-btn-primary px-4 py-1.5 text-xs disabled:opacity-45 cursor-pointer"
-                  >
-                    Confirmar e Salvar Resposta
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => goToIndex(safeIdx + 1)}
-                    disabled={safeIdx >= filteredQuestions.length - 1}
-                    className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    Pular <ChevronRight className="w-4 h-4" />
-                  </button>
+                      return (
+                        <button
+                          key={String(boolVal)}
+                          type="button"
+                          disabled={isSubmittedForCurrent}
+                          onClick={() => setSelectedBool(boolVal)}
+                          className={`p-3.5 rounded-xl border font-bold text-sm transition cursor-pointer disabled:cursor-default ${cls}`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="space-y-4 pt-3 border-t border-[var(--border-subtle)]">
-                {/* Result Banner */}
-                {submissionFeedback && (
-                  <div
-                    className={`p-3.5 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      submissionFeedback.correct
-                        ? 'bg-emerald-500/10 border-emerald-500/30 text-[var(--text-primary)]'
-                        : 'bg-rose-500/10 border-rose-500/30 text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      {submissionFeedback.correct ? (
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                      ) : (
-                        <XCircle className="w-5 h-5 text-rose-600 shrink-0" />
-                      )}
-                      <div>
-                        <div className="font-bold text-sm flex flex-wrap items-center gap-2">
-                          <span>
-                            {submissionFeedback.correct
-                              ? 'Resposta Correta! (Salva no seu perfil ✓)'
-                              : 'Resposta Incorreta — Confira a dedução abaixo'}
-                          </span>
-                          {currentMtProgress && (
-                            <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                                classifyEngineerLevel({
-                                  attempts: currentMtProgress.responses.length,
-                                  accuracyPct: Math.round(
-                                    (currentMtProgress.responses.filter(
-                                      (r) => r.correct
-                                    ).length /
-                                      Math.max(
-                                        1,
-                                        currentMtProgress.responses.length
-                                      )) *
-                                      100
-                                  ),
-                                  theta: currentMtProgress.theta,
-                                }).badgeCls
-                              }`}
-                            >
-                              {
-                                classifyEngineerLevel({
-                                  attempts: currentMtProgress.responses.length,
-                                  accuracyPct: Math.round(
-                                    (currentMtProgress.responses.filter(
-                                      (r) => r.correct
-                                    ).length /
-                                      Math.max(
-                                        1,
-                                        currentMtProgress.responses.length
-                                      )) *
-                                      100
-                                  ),
-                                  theta: currentMtProgress.theta,
-                                }).label
-                              }
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs font-mono text-[var(--text-secondary)]">
-                          Domínio da matéria:{' '}
-                          {((currentMtProgress?.pKnown ?? 0) * 100).toFixed(1)}% (
-                          {submissionFeedback.deltaPKnown >= 0 ? '+' : ''}
-                          {(submissionFeedback.deltaPKnown * 100).toFixed(1)}%) •
-                          θ̂ = {currentMtProgress?.theta.toFixed(2)} •{' '}
-                          {currentMtProgress?.responses.length ?? 0} respondidas nesta matéria
-                        </div>
-                      </div>
-                    </div>
+              )}
 
+              {/* Submit / Navigation Footer */}
+              {!isSubmittedForCurrent ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border-subtle)]">
+                  <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={wasGuess}
+                      onChange={(e) => setWasGuess(e.target.checked)}
+                    />
+                    <HelpCircle className="w-3.5 h-3.5 text-[var(--warp-gold)]" />
+                    Respondi com dúvida / chute
+                  </label>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => goToIndex(safeIdx - 1)}
+                      disabled={safeIdx === 0}
+                      className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" /> Anterior
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSubmit}
+                      disabled={
+                        currentQuestion.questionType === 'mcq5'
+                          ? selectedMcqIdx === null
+                          : selectedBool === null
+                      }
+                      className="duo-btn-3d px-5 py-2 rounded-xl bg-[var(--kirby-pink)] border-[var(--kirby-pink-deep)] text-white font-bold text-xs disabled:opacity-45 cursor-pointer"
+                    >
+                      Responder
+                    </button>
                     <button
                       type="button"
                       onClick={() => goToIndex(safeIdx + 1)}
                       disabled={safeIdx >= filteredQuestions.length - 1}
-                      className="dream-btn-primary px-3.5 py-1.5 text-xs inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+                      className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
                     >
-                      Próxima Questão <ChevronRight className="w-4 h-4" />
+                      Próxima <ChevronRight className="w-4 h-4" />
                     </button>
                   </div>
-                )}
-
-                {/* Error Diagnosis Bar */}
-                {submissionFeedback && !submissionFeedback.correct && (
-                  <div className="p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2">
-                    <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                      <Tag className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
-                      Qual foi o motivo principal do erro? (Salva automaticamente)
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                      {ERROR_TAGS.map((tag) => {
-                        const chosen =
-                          submissionFeedback.taggedCategory === tag.id;
-                        return (
-                          <button
-                            key={tag.id}
-                            type="button"
-                            disabled={Boolean(submissionFeedback.taggedCategory)}
-                            onClick={() => handleTagError(tag.id)}
-                            className={`text-left p-2.5 rounded-lg border transition cursor-pointer disabled:cursor-default ${
-                              chosen
-                                ? 'bg-[var(--kirby-pink-soft)] border-[var(--kirby-pink)] font-semibold'
-                                : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] border-[var(--border-subtle)]'
-                            }`}
-                          >
-                            <div className="text-xs font-bold text-[var(--text-primary)]">
-                              {tag.label}
-                            </div>
-                            <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                              {tag.desc}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Analytical Step-by-Step Solution */}
-                <div className="p-4 sm:p-5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-3">
-                  <div className="text-xs font-bold uppercase tracking-wider text-[var(--kirby-pink)]">
-                    Resolução Analítica Passo a Passo
-                  </div>
-
-                  <ol className="space-y-2">
-                    {currentQuestion.solutionStepsMarkdown.map((step, i) => (
-                      <li
-                        key={i}
-                        className="flex items-start gap-2.5 p-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
-                      >
-                        <span className="shrink-0 w-5 h-5 rounded bg-[var(--kirby-pink-soft)] text-[var(--kirby-pink)] font-mono font-bold text-xs flex items-center justify-center">
-                          {i + 1}
-                        </span>
-                        <div className="flex-1">
-                          <MathMarkdown text={step} />
+                </div>
+              ) : (
+                <div className="space-y-4 pt-3 border-t border-[var(--border-subtle)]">
+                  {/* Result Banner */}
+                  {submissionFeedback && (
+                    <div
+                      className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        submissionFeedback.correct
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-[var(--text-primary)]'
+                          : 'bg-rose-500/10 border-rose-500/30 text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        {submissionFeedback.correct ? (
+                          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                        ) : (
+                          <XCircle className="w-5 h-5 text-rose-600 shrink-0" />
+                        )}
+                        <div>
+                          <div className="font-bold text-sm flex flex-wrap items-center gap-2">
+                            <span>
+                              {submissionFeedback.correct
+                                ? 'Você acertou! (Salvo automaticamente ✓)'
+                                : 'Você errou — Veja o comentário abaixo'}
+                            </span>
+                            {currentMtProgress && (
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                  classifyEngineerLevel({
+                                    attempts: currentMtProgress.responses.length,
+                                    accuracyPct: Math.round(
+                                      (currentMtProgress.responses.filter(
+                                        (r) => r.correct
+                                      ).length /
+                                        Math.max(
+                                          1,
+                                          currentMtProgress.responses.length
+                                        )) *
+                                        100
+                                    ),
+                                    theta: currentMtProgress.theta,
+                                  }).badgeCls
+                                }`}
+                              >
+                                {
+                                  classifyEngineerLevel({
+                                    attempts: currentMtProgress.responses.length,
+                                    accuracyPct: Math.round(
+                                      (currentMtProgress.responses.filter(
+                                        (r) => r.correct
+                                      ).length /
+                                        Math.max(
+                                          1,
+                                          currentMtProgress.responses.length
+                                        )) *
+                                        100
+                                    ),
+                                    theta: currentMtProgress.theta,
+                                  }).label
+                                }
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs font-mono text-[var(--text-secondary)]">
+                            Domínio: {((currentMtProgress?.pKnown ?? 0) * 100).toFixed(1)}% (
+                            {submissionFeedback.deltaPKnown >= 0 ? '+' : ''}
+                            {(submissionFeedback.deltaPKnown * 100).toFixed(1)}%)
+                          </div>
                         </div>
-                      </li>
-                    ))}
-                  </ol>
+                      </div>
 
-                  <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs text-[var(--text-primary)]">
-                    <strong>Conclusão & Gabarito:</strong>{' '}
-                    <MathMarkdown
-                      text={currentQuestion.finalDiagnosis}
-                      className="inline"
-                    />
-                  </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => goToIndex(safeIdx - 1)}
+                          disabled={safeIdx === 0}
+                          className="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer"
+                        >
+                          « Anterior
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => goToIndex(safeIdx + 1)}
+                          disabled={safeIdx >= filteredQuestions.length - 1}
+                          className="duo-btn-3d px-4 py-1.5 rounded-xl bg-[var(--kirby-pink)] border-[var(--kirby-pink-deep)] text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+                        >
+                          Próxima <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-                  <div className="p-3 rounded-lg bg-[var(--bg-accent-soft)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)] flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 text-[var(--maxim-red)] shrink-0 mt-0.5" />
-                    <div>
-                      <strong>Ponto de Atenção na Banca:</strong>{' '}
-                      {currentQuestion.trapNote}
+                  {/* Error Diagnosis Bar */}
+                  {submissionFeedback && !submissionFeedback.correct && (
+                    <div className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2">
+                      <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                        <Tag className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
+                        Classificar Erro (Salva automaticamente):
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                        {ERROR_TAGS.map((tag) => {
+                          const chosen =
+                            submissionFeedback.taggedCategory === tag.id;
+                          return (
+                            <button
+                              key={tag.id}
+                              type="button"
+                              disabled={Boolean(submissionFeedback.taggedCategory)}
+                              onClick={() => handleTagError(tag.id)}
+                              className={`text-left p-2.5 rounded-lg border transition cursor-pointer disabled:cursor-default ${
+                                chosen
+                                  ? 'bg-[var(--kirby-pink-soft)] border-[var(--kirby-pink)] font-semibold'
+                                  : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] border-[var(--border-subtle)]'
+                              }`}
+                            >
+                              <div className="text-xs font-bold text-[var(--text-primary)]">
+                                {tag.label}
+                              </div>
+                              <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                                {tag.desc}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TEC Concursos Inline Tabs: Gabarito Comentado | Resumo & Fórmulas | Fontes */}
+                  <div className="rounded-2xl border border-[var(--border-subtle)] overflow-hidden">
+                    <div className="flex flex-wrap border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
+                      {(
+                        [
+                          ['comentario', '💬 Gabarito Comentado'],
+                          ['resumo', '📐 Resumo & Equações'],
+                          ['fontes', '📚 Fontes & Normas'],
+                        ] as const
+                      ).map(([tId, tLabel]) => (
+                        <button
+                          key={tId}
+                          type="button"
+                          onClick={() => setTecBottomTab(tId)}
+                          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer ${
+                            tecBottomTab === tId
+                              ? 'border-[var(--kirby-pink)] text-[var(--kirby-pink)] bg-[var(--bg-surface)]'
+                              : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {tLabel}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="p-4 sm:p-5 bg-[var(--bg-surface)] space-y-3">
+                      {tecBottomTab === 'comentario' && (
+                        <>
+                          <ol className="space-y-2">
+                            {currentQuestion.solutionStepsMarkdown.map((step, i) => (
+                              <li
+                                key={i}
+                                className="flex items-start gap-2.5 p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm"
+                              >
+                                <span className="shrink-0 w-5 h-5 rounded bg-[var(--kirby-pink-soft)] text-[var(--kirby-pink)] font-mono font-bold text-xs flex items-center justify-center">
+                                  {i + 1}
+                                </span>
+                                <div className="flex-1">
+                                  <MathMarkdown text={step} />
+                                </div>
+                              </li>
+                            ))}
+                          </ol>
+
+                          <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs text-[var(--text-primary)]">
+                            <strong>Conclusão & Gabarito:</strong>{' '}
+                            <MathMarkdown
+                              text={currentQuestion.finalDiagnosis}
+                              className="inline"
+                            />
+                          </div>
+
+                          <div className="p-3 rounded-lg bg-[var(--bg-accent-soft)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)] flex items-start gap-2">
+                            <AlertCircle className="w-4 h-4 text-[var(--maxim-red)] shrink-0 mt-0.5" />
+                            <div>
+                              <strong>Ponto de Atenção:</strong>{' '}
+                              {currentQuestion.trapNote}
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {tecBottomTab === 'resumo' && (
+                        <div className="space-y-3">
+                          <div className="text-xs text-[var(--text-secondary)]">
+                            Pontos-chave de{' '}
+                            <strong className="text-[var(--text-primary)]">
+                              {currentEditalSubject?.title ?? currentMt?.title}
+                            </strong>
+                            :
+                          </div>
+                          {currentEditalSubject && (
+                            <ul className="list-disc pl-5 space-y-1 text-xs text-[var(--text-primary)]">
+                              {currentEditalSubject.mostImportantPoints.map(
+                                (pt, idx) => (
+                                  <li key={idx}>{pt}</li>
+                                )
+                              )}
+                            </ul>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setSummaryModalOpen(true)}
+                            className="px-3.5 py-2 rounded-xl bg-[var(--kirby-pink-soft)] text-[var(--kirby-pink)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <BookOpen className="w-3.5 h-3.5" />
+                            Abrir Página Completa do Resumo & Deduções
+                          </button>
+                        </div>
+                      )}
+
+                      {tecBottomTab === 'fontes' && (
+                        <div className="space-y-2 text-xs text-[var(--text-secondary)]">
+                          <div>
+                            <strong>Normas associadas:</strong>{' '}
+                            {(currentQuestion.relatedNorms ?? currentMt?.norms ?? []).join(', ') ||
+                              'Literatura clássica de Engenharia'}
+                          </div>
+                          <ul className="space-y-1">
+                            {currentVerifiedSources.map((src, i) => (
+                              <li key={i}>
+                                • <strong>{src.authors}</strong>. <em>{src.bookOrStandardTitle}</em> ({src.editionAndPublisher}) — {src.chaptersOrClauses}.
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </section>
 
           {/* Optional Scratchpad Column for Calculations */}
@@ -1076,6 +1283,146 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
               />
             </aside>
           )}
+        </div>
+      )}
+
+      {/* NON-DESTRUCTIVE "CONSULTAR RESUMO SEM PARAR O TIMER" SLIDE-OVER MODAL */}
+      {summaryModalOpen && currentMt && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-end"
+          onClick={() => setSummaryModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl h-full bg-[var(--bg-surface)] border-l border-[var(--border-strong)] overflow-y-auto p-6 sm:p-8 space-y-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
+              <div>
+                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-700 bg-emerald-500/10 px-2.5 py-0.5 rounded-full">
+                  ⏱ Timer rodando sem interrupção
+                </span>
+                <h2 className="font-kirby text-xl font-bold text-[var(--text-primary)] mt-2">
+                  {currentEditalSubject?.title ?? currentMt.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSummaryModalOpen(false)}
+                className="p-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {currentEditalSubject && (
+              <div className="space-y-4">
+                <MathMarkdown
+                  text={currentEditalSubject.bookChapterTextMarkdown}
+                  className="text-sm leading-[1.75] text-[var(--text-primary)]"
+                />
+
+                <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2">
+                  <div className="text-xs font-bold text-[var(--kirby-pink)]">
+                    Pontos Mais Importantes:
+                  </div>
+                  <ul className="list-disc pl-5 space-y-1 text-xs text-[var(--text-primary)]">
+                    {currentEditalSubject.mostImportantPoints.map((pt, i) => (
+                      <li key={i}>{pt}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+
+            {/* Equations with On-Click Derivation */}
+            <div className="space-y-3">
+              <div className="text-xs font-bold uppercase tracking-wider text-[var(--kirby-pink)]">
+                Equações (Clique para Ver Dedução)
+              </div>
+              {currentMt.compendium
+                .flatMap((s) => s.keyEquations)
+                .map((eq, idx) => {
+                  const key = `modal-${currentMt.id}-${idx}`;
+                  const isOpen = openModalDerivKey === key;
+                  const deriv = getEquationDerivation(
+                    currentMt.id,
+                    eq.label,
+                    eq.latex,
+                    eq.note
+                  );
+                  return (
+                    <div
+                      key={key}
+                      className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[var(--text-primary)]">
+                          {eq.label}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenModalDerivKey(isOpen ? null : key)
+                          }
+                          className="text-[11px] font-bold text-[var(--kirby-pink)] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {isOpen ? 'Ocultar Dedução' : 'Ver Dedução'}
+                          {isOpen ? (
+                            <ChevronUp className="w-3 h-3" />
+                          ) : (
+                            <ChevronDown className="w-3 h-3" />
+                          )}
+                        </button>
+                      </div>
+                      <MathBlock latex={eq.latex} />
+                      {isOpen && (
+                        <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2 text-xs">
+                          <div className="text-[var(--text-secondary)]">
+                            <strong>Origem:</strong> {deriv.originPrinciple}
+                          </div>
+                          {deriv.steps.map((st, sIdx) => (
+                            <div
+                              key={sIdx}
+                              className="p-2.5 rounded-lg bg-[var(--bg-surface)] space-y-1"
+                            >
+                              <div className="font-bold">{st.stepTitle}</div>
+                              <div className="text-[var(--text-secondary)]">
+                                {st.explanation}
+                              </div>
+                              <MathBlock latex={st.latex} />
+                            </div>
+                          ))}
+                          <div className="text-[10px] font-mono text-[var(--text-muted)]">
+                            {deriv.verifiedSourceFooter}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+
+            {/* Verified Footer Sources */}
+            <div className="pt-4 border-t border-[var(--border-subtle)] space-y-1.5 text-[11px] text-[var(--text-secondary)]">
+              <div className="font-bold flex items-center gap-1.5 text-[var(--text-primary)]">
+                <BookMarked className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
+                Fontes Verificadas:
+              </div>
+              {currentVerifiedSources.map((src, i) => (
+                <div key={i}>
+                  • <strong>{src.authors}</strong> — <em>{src.bookOrStandardTitle}</em> ({src.chaptersOrClauses}).
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSummaryModalOpen(false)}
+              className="duo-btn-3d w-full py-2.5 rounded-xl bg-[var(--kirby-pink)] border-[var(--kirby-pink-deep)] text-white text-xs font-bold cursor-pointer"
+            >
+              Voltar para a Questão (Sem Perder o Progresso)
+            </button>
+          </div>
         </div>
       )}
     </div>

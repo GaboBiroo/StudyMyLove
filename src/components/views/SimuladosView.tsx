@@ -513,6 +513,63 @@ export const SimuladosView: React.FC<SimuladosViewProps> = ({
     });
   };
 
+  // Official Petrobras Ênfase 25 Full Exam: 20 General (10 PT + 10 EN) + 50 Mechanical Specific = 70 questions
+  const startOfficialPetrobras70 = (untimed: boolean) => {
+    const ptPool = ALL_QUESTIONS.filter((q) => q.microtopicId === 'b-pt-cesgranrio');
+    const enPool = ALL_QUESTIONS.filter((q) => q.microtopicId === 'b-en-tech');
+
+    const specificIds = [
+      'm-thermo-cycles',
+      'm-thermo-rankine',
+      'm-fluids-ns',
+      'm-fluids-laval',
+      'm-heat-transfer',
+      'm-solids-mohr',
+      'm-solids-torsion',
+      'm-dynamics-rigid',
+      'm-materials-fe',
+      'm-mfg-welding',
+      'm-vib-mdof',
+      'm-turbo-pumps',
+      'm-ic-engines',
+      'm-equip-nr13',
+      'm-maint-reliability',
+      'e-mach-mit',
+    ];
+
+    const pickedSpecific: ExerciseQuestion[] = [];
+    let round = 0;
+    while (pickedSpecific.length < 50 && round < 10) {
+      let added = 0;
+      for (const id of specificIds) {
+        if (pickedSpecific.length >= 50) break;
+        const pool = ALL_QUESTIONS.filter((q) => q.microtopicId === id);
+        if (pool[round]) {
+          pickedSpecific.push(pool[round]);
+          added++;
+        }
+      }
+      if (added === 0) break;
+      round++;
+    }
+
+    const combined = [...ptPool.slice(0, 10), ...enPool.slice(0, 10), ...pickedSpecific];
+
+    launchSimulation({
+      session: {
+        id: `petrobras-70-${Date.now()}`,
+        bossId: 'dedede',
+        name: 'Prova Oficial Petrobras — Ênfase 25: Eng. Mecânica (70 Q.)',
+        board: 'Cesgranrio',
+        boardLabel: 'Cesgranrio',
+        themeLabel: '20 Gerais (10 PT + 10 EN) + 50 Específicas (Edital 1 a 18)',
+        untimed,
+        secPerQuestion: 210, // ~4h05 total prova completa
+      },
+      questions: combined,
+    });
+  };
+
   // Launch Classic Boss Battle
   const startBossBattle = (boss: (typeof BOSSES)[number], untimed = false) => {
     const trackIds = new Set(trackMicrotopics.map((m) => m.id));
@@ -826,6 +883,42 @@ export const SimuladosView: React.FC<SimuladosViewProps> = ({
 
               <div className="shrink-0 hidden sm:flex items-center gap-2 p-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
                 <KirbyMascot ability="scholar" size={52} />
+              </div>
+            </div>
+
+            {/* Official Petrobras 70-Question Highlight */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-surface)] border-2 border-[var(--kirby-pink)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--kirby-pink)] text-white">
+                    EDITAL PRINCIPAL DO NOTION
+                  </span>
+                  <span className="text-[11px] font-mono font-semibold text-[var(--text-muted)]">
+                    70 Questões • 10 Português + 10 Inglês + 50 Específicas (Itens 1–18)
+                  </span>
+                </div>
+                <h2 className="text-base font-bold text-[var(--text-primary)]">
+                  Simulado Completo Petrobras — Ênfase 25 (Engenharia Mecânica)
+                </h2>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Estrutura exata da prova objetiva (Cesgranrio): 20 de Conhecimentos Gerais + 50 de Conhecimentos Específicos cobrindo todos os 18 blocos do edital. Ideal para o dia de <strong>Simulado Geral</strong> da Semana 4.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => startOfficialPetrobras70(true)}
+                  className="dream-btn-primary px-4 py-2.5 text-xs font-bold cursor-pointer"
+                >
+                  Iniciar 70 Q. (Sem Tempo)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startOfficialPetrobras70(false)}
+                  className="dream-btn-secondary px-4 py-2.5 text-xs font-bold cursor-pointer"
+                >
+                  Cronometrado (4h)
+                </button>
               </div>
             </div>
 
