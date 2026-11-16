@@ -8,7 +8,6 @@ import {
   Heart,
   HelpCircle,
   Home,
-  Laptop,
   Menu,
   Moon,
   PanelLeftClose,
@@ -25,7 +24,6 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  CopyAbilityBadge,
   KirbyMascot,
   MaximTomatoIcon,
   WarpStarIcon,
@@ -50,8 +48,8 @@ import {
   type MomoOffensiveState,
   recordMomoStudyActivity,
 } from './data/momoOffensiveEngine';
-import { TRACK_METADATA } from './data/planetsAndCopyAbilities';
-import type { StudyTrack, UserStudyProfile } from './types/study';
+import { PLANETS } from './data/planetsAndCopyAbilities';
+import type { PlanetId, UserStudyProfile } from './types/study';
 import {
   detectNativeIPadOS,
   type DeviceModePreference,
@@ -76,64 +74,64 @@ const NAV_GROUPS: Array<{
   }>;
 }> = [
   {
-    groupLabel: 'Meu Espaço & Ofensiva',
+    groupLabel: 'Trilha & Prática',
     items: [
       {
         id: 'dashboard',
-        label: 'Início & Guia',
-        subtitle: 'Dedicatória, Tutorial & Dia',
+        label: 'Aprender (Cursos)',
+        subtitle: 'Trilha separada por Cursos',
         icon: Home,
       },
       {
-        id: 'ofensiva',
-        label: 'Ofensiva do Momo 🔥',
-        subtitle: 'Trilha Duolingo, Bloqueio & Vales',
-        icon: Flame,
-      },
-      {
-        id: 'ipad-studio',
-        label: 'Caderno iPad & IA ✏️',
-        subtitle: 'Apple Pencil & Tutor Ollama',
-        icon: Tablet,
-      },
-      {
-        id: 'rotina',
-        label: 'Cronograma 6–8h',
-        subtitle: 'Rotina & Pausas',
-        icon: Clock,
-      },
-    ],
-  },
-  {
-    groupLabel: 'Estudo & Prática',
-    items: [
-      {
         id: 'biblioteca',
-        label: 'Apostilas PDF & Teoria',
-        subtitle: 'Do Básico ao Avançado + Aulas',
+        label: 'Apostilas & Aulas',
+        subtitle: 'Teoria do Básico ao Avançado',
         icon: BookOpen,
       },
       {
         id: 'exercicios',
-        label: 'Banco de Questões',
-        subtitle: '16.800 Questões Niveladas',
+        label: 'Praticar Questões',
+        subtitle: '600 questões por matéria',
         icon: Zap,
       },
       {
         id: 'auto-revisao',
-        label: 'Flashcards FSRS',
-        subtitle: 'Revisão Espaçada Ativa',
+        label: 'Revisar Cartões',
+        subtitle: 'Repetição Espaçada FSRS',
         icon: Brain,
       },
       {
         id: 'simulados',
-        label: 'Simulados de Banca',
-        subtitle: 'Vestibular, Concurso & Europa',
+        label: 'Simulados',
+        subtitle: 'Sem tempo ou por Curso',
         icon: Swords,
       },
       {
+        id: 'ofensiva',
+        label: 'Ofensiva & Vales 🎁',
+        subtitle: 'Foguinho, Bloqueio & Prêmios',
+        icon: Flame,
+      },
+    ],
+  },
+  {
+    groupLabel: 'Mais Ferramentas',
+    items: [
+      {
+        id: 'ipad-studio',
+        label: 'Caderno iPad ✏️',
+        subtitle: 'Apple Pencil & Tutor IA',
+        icon: Tablet,
+      },
+      {
+        id: 'rotina',
+        label: 'Cronograma Diário',
+        subtitle: 'Rotina & Pausas',
+        icon: Clock,
+      },
+      {
         id: 'matriz',
-        label: 'Edital & Progresso',
+        label: 'Progresso do Edital',
         subtitle: 'Matriz & Nivelamento',
         icon: Activity,
       },
@@ -211,11 +209,40 @@ export function App() {
   };
 
   const [activeView, setActiveView] = useState<AppViewId>('dashboard');
+  const [activeCourseId, setActiveCourseId] = useState<PlanetId>(() => {
+    try {
+      const saved = localStorage.getItem('studymylove_active_course_v1') as PlanetId | null;
+      if (saved && PLANETS.some((p) => p.id === saved)) {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'termofluidos';
+  });
   const [exerciseScope, setExerciseScope] = useState<string>('all');
   const [revisionScope, setRevisionScope] = useState<'due' | 'selected'>('due');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [tutorialModalOpen, setTutorialModalOpen] = useState(false);
+
+  const handleSelectCourse = (courseId: PlanetId) => {
+    setActiveCourseId(courseId);
+    try {
+      localStorage.setItem('studymylove_active_course_v1', courseId);
+    } catch {
+      // ignore
+    }
+    const firstTopic = ALL_MICROTOPICS.find((m) => m.planetId === courseId);
+    if (firstTopic) {
+      const next = {
+        ...profile,
+        selectedMicrotopicId: firstTopic.id,
+      };
+      setProfile(next);
+      saveUserProfile(next);
+    }
+  };
 
   // Kirby Console / Browser / PC Theme
   const [theme, setTheme] = useState<KirbyThemeId>(() => {
@@ -242,7 +269,7 @@ export function App() {
   // Persistent Top-Bar Focus / Break Timer
   const [timerSeconds, setTimerSeconds] = useState(50 * 60);
   const [timerRunning, setTimerRunning] = useState(false);
-  const [timerMode, setTimerMode] = useState<'focus' | 'tomato'>('focus');
+  const [timerMode] = useState<'focus' | 'tomato'>('focus');
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -535,35 +562,32 @@ export function App() {
               </button>
             </div>
 
-            {/* Study Track Selector */}
+            {/* Active Course Selector (Duolingo Course Switcher) */}
             <div className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-1.5">
               <label
-                htmlFor="sidebar-track-select"
-                className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]"
+                htmlFor="sidebar-course-select"
+                className="block text-[10px] font-bold uppercase tracking-wider text-[var(--kirby-pink)]"
               >
-                Trilha de Estudo Ativa
+                Curso Ativo (1 de 7)
               </label>
               <select
-                id="sidebar-track-select"
-                value={profile.activeTrack}
+                id="sidebar-course-select"
+                value={activeCourseId}
                 onChange={(e) =>
-                  handleUpdateProfile({
-                    ...profile,
-                    activeTrack: e.target.value as StudyTrack,
-                  })
+                  handleSelectCourse(e.target.value as PlanetId)
                 }
-                className="w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
               >
-                {(Object.keys(TRACK_METADATA) as StudyTrack[]).map((tKey) => (
-                  <option key={tKey} value={tKey}>
-                    {TRACK_METADATA[tKey].label}
+                {PLANETS.map((p, idx) => (
+                  <option key={p.id} value={p.id}>
+                    Curso {idx + 1}: {p.name}
                   </option>
                 ))}
               </select>
             </div>
 
-            {/* Clean Grouped Navigation */}
-            <nav className="space-y-5" aria-label="Menu Principal">
+            {/* Clean Duolingo PC Navigation (Single-line items, zero clutter) */}
+            <nav className="space-y-4" aria-label="Menu Principal">
               {NAV_GROUPS.map((group) => (
                 <div key={group.groupLabel} className="space-y-1">
                   <div className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
@@ -579,27 +603,20 @@ export function App() {
                         onClick={() => handleNavigate(item.id)}
                         className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition cursor-pointer ${
                           active
-                            ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold border border-[var(--border-strong)] shadow-2xs'
-                            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]/60 hover:text-[var(--text-primary)] border border-transparent'
+                            ? 'bg-[var(--kirby-pink-soft)] text-[var(--text-primary)] font-bold border-2 border-[var(--kirby-pink)]'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]/80 hover:text-[var(--text-primary)] border-2 border-transparent'
                         }`}
                       >
                         <span className="flex items-center gap-3 min-w-0">
-                          <div
-                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                          <Icon
+                            className={`w-4 h-4 shrink-0 ${
                               active
-                                ? 'bg-[var(--kirby-pink-soft)] text-[var(--kirby-pink)]'
-                                : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                                ? 'text-[var(--kirby-pink)]'
+                                : 'text-[var(--text-muted)]'
                             }`}
-                          >
-                            <Icon className="w-4 h-4" />
-                          </div>
-                          <span className="min-w-0">
-                            <span className="block text-xs font-semibold text-[var(--text-primary)] truncate">
-                              {item.label}
-                            </span>
-                            <span className="block text-[10px] text-[var(--text-muted)] truncate">
-                              {item.subtitle}
-                            </span>
+                          />
+                          <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                            {item.label}
                           </span>
                         </span>
                         {item.id === 'auto-revisao' && trackStats.dueCards > 0 && (
@@ -674,9 +691,9 @@ export function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Clean, Balanced Top Bar */}
+        {/* Clean, Minimal Duolingo PC Top Bar */}
         <header className="sticky top-0 z-30 bg-[var(--bg-surface)]/95 backdrop-blur-xs border-b border-[var(--border-subtle)] px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          {/* Left: Sidebar Toggle + Clean Location Breadcrumb */}
+          {/* Left: Sidebar Toggle + Clean View Label */}
           <div className="flex items-center gap-3 min-w-0">
             {sidebarCollapsed && (
               <button
@@ -694,91 +711,41 @@ export function App() {
                 {currentViewLabel}
               </span>
               <span className="text-[var(--text-muted)] hidden sm:inline">•</span>
-              <button
-                type="button"
-                onClick={() => handleNavigate('biblioteca', activeMicrotopic.id)}
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] hover:border-[var(--kirby-pink)] border border-[var(--border-subtle)] text-xs transition cursor-pointer max-w-xs md:max-w-md"
-                title="Ir para a matéria selecionada"
-              >
-                <span className="font-mono font-bold text-[var(--kirby-pink)] shrink-0">
-                  {activeMicrotopic.code}
-                </span>
-                <span className="text-[var(--text-secondary)] truncate">
-                  {activeMicrotopic.title}
-                </span>
-              </button>
-              <span className="hidden xl:inline-flex">
-                <CopyAbilityBadge ability={activeMicrotopic.copyAbility} size="sm" />
+              <span className="hidden sm:inline text-xs font-semibold text-[var(--kirby-pink)] truncate">
+                {PLANETS.find((p) => p.id === activeCourseId)?.name ?? 'Termodinâmica & Fluidos'}
               </span>
             </div>
           </div>
 
-          {/* Right: Duolingo HUD (Ofensiva, Gemas, Bloqueio) + iPad/PC Mode + Search + Timer */}
+          {/* Right: Duolingo HUD (Ofensiva, Gemas, Bloqueio) + Search + Timer */}
           <div className="flex items-center gap-2 shrink-0">
-            {/* Duolingo-style Ofensiva do Momo Top Bar Pills */}
             <button
               type="button"
               onClick={() => handleNavigate('ofensiva')}
-              title="Abrir Ofensiva do Momo, Bloqueio de Gelo e Vales do Casal"
-              className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-xs font-bold text-amber-950 transition cursor-pointer"
+              title="Abrir Ofensiva e Vales do Momo"
+              className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] hover:border-[var(--kirby-pink)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-primary)] transition cursor-pointer"
             >
-              <span>🔥 {momoState.streakDays}d</span>
-              <span className="text-pink-700">💎 {momoState.gems}</span>
-              <span className="hidden sm:inline text-sky-700">
+              <span className="text-orange-600">🔥 {momoState.streakDays}d</span>
+              <span className="text-pink-600">💎 {momoState.gems}</span>
+              <span className="hidden sm:inline text-sky-600">
                 🧊 {momoState.streakFreezes}/{momoState.maxStreakFreezes}
               </span>
-            </button>
-
-            {/* Adaptive iPadOS + Apple Pencil vs PC Switcher */}
-            <button
-              type="button"
-              onClick={() => {
-                if (activeView !== 'ipad-studio' && effectiveDeviceMode === 'ipad') {
-                  handleNavigate('ipad-studio');
-                } else {
-                  handleChangeDevicePref(
-                    effectiveDeviceMode === 'ipad' ? 'pc' : 'ipad'
-                  );
-                }
-              }}
-              title="Alternar Modo iPad + Apple Pencil / Modo PC"
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-bold transition cursor-pointer ${
-                effectiveDeviceMode === 'ipad'
-                  ? 'bg-violet-100 text-violet-900 border-violet-300'
-                  : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-              }`}
-            >
-              {effectiveDeviceMode === 'ipad' ? (
-                <>
-                  <Tablet className="w-3.5 h-3.5 text-violet-700" />
-                  <span>iPad + Pencil</span>
-                </>
-              ) : (
-                <>
-                  <Laptop className="w-3.5 h-3.5" />
-                  <span>Modo PC</span>
-                </>
-              )}
             </button>
 
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="hidden xl:flex items-center justify-between gap-3 px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-muted)] w-48 transition cursor-pointer"
+              title="Buscar matéria ou questão (Ctrl K)"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] transition cursor-pointer"
             >
-              <span className="flex items-center gap-2 truncate">
-                <Search className="w-3.5 h-3.5 shrink-0 text-[var(--kirby-pink)]" />
-                <span className="truncate">Buscar matéria...</span>
-              </span>
-              <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
-                Ctrl K
-              </kbd>
+              <Search className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
+              <span className="hidden md:inline">Buscar</span>
             </button>
 
-            {/* Persistent Focus / Break Timer */}
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs">
+            {/* Compact Focus / Break Timer */}
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs">
               {timerMode === 'tomato' ? (
-                <MaximTomatoIcon size={15} />
+                <MaximTomatoIcon size={14} />
               ) : (
                 <Clock className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
               )}
@@ -808,29 +775,7 @@ export function App() {
               >
                 <RotateCcw className="w-3 h-3" />
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const nextMode = timerMode === 'focus' ? 'tomato' : 'focus';
-                  setTimerMode(nextMode);
-                  setTimerRunning(false);
-                  setTimerSeconds(nextMode === 'tomato' ? 15 * 60 : 50 * 60);
-                }}
-                className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer hidden sm:inline"
-              >
-                {timerMode === 'focus' ? 'Pausa 15m' : 'Foco 50m'}
-              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setTutorialModalOpen(true)}
-              title="Abrir tutorial de como usar"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--kirby-pink-soft)] hover:brightness-95 text-[var(--kirby-pink)] text-xs font-semibold cursor-pointer"
-            >
-              <HelpCircle className="w-3.5 h-3.5" />
-              <span>Como Usar</span>
-            </button>
           </div>
         </header>
 
@@ -843,6 +788,9 @@ export function App() {
               onNavigate={handleNavigate}
               onOpenTutorialModal={() => setTutorialModalOpen(true)}
               momoState={momoState}
+              onUpdateMomoState={setMomoState}
+              activeCourseId={activeCourseId}
+              onSelectCourse={handleSelectCourse}
               deviceMode={effectiveDeviceMode}
             />
           )}

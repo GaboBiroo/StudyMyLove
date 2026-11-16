@@ -27,6 +27,7 @@ import {
   ALL_QUESTIONS,
   getMicrotopicsForTrack,
 } from '../../data/curriculum';
+import { PLANETS } from '../../data/planetsAndCopyAbilities';
 import {
   buildFriendlyApostilaForMicrotopic,
   type CognitiveStepLevel,
@@ -221,30 +222,52 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Clean Top Subject Selector Bar */}
+      {/* Clean Top Course & Unit Selector Bar */}
       <div className="dream-card p-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={() => setShowTopicPicker((o) => !o)}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] inline-flex items-center gap-2 cursor-pointer"
-          >
-            <Search className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
-            <span>Catálogo ({ALL_MICROTOPICS.length})</span>
-          </button>
-
           <select
-            aria-label="Selecionar matéria rapidamente"
-            value={selectedMt.id}
-            onChange={(e) => handleSelectTopic(e.target.value)}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] max-w-xs sm:max-w-md truncate focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
+            aria-label="Selecionar Curso"
+            value={selectedMt.planetId}
+            onChange={(e) => {
+              const firstOfCourse = ALL_MICROTOPICS.find(
+                (m) => m.planetId === e.target.value
+              );
+              if (firstOfCourse) {
+                handleSelectTopic(firstOfCourse.id);
+              }
+            }}
+            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[var(--kirby-pink-soft)]/60 border border-[var(--border-strong)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
           >
-            {ALL_MICROTOPICS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.code} — {m.title}
+            {PLANETS.map((p, idx) => (
+              <option key={p.id} value={p.id}>
+                Curso {idx + 1}: {p.name}
               </option>
             ))}
           </select>
+
+          <select
+            aria-label="Selecionar Unidade do Curso"
+            value={selectedMt.id}
+            onChange={(e) => handleSelectTopic(e.target.value)}
+            className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] max-w-xs sm:max-w-md truncate focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
+          >
+            {ALL_MICROTOPICS.filter(
+              (m) => m.planetId === selectedMt.planetId
+            ).map((m, uIdx) => (
+              <option key={m.id} value={m.id}>
+                Unidade {uIdx + 1} ({m.code}) — {m.title}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setShowTopicPicker((o) => !o)}
+            className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Search className="w-3.5 h-3.5 text-[var(--kirby-pink)]" />
+            <span>Buscar</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">

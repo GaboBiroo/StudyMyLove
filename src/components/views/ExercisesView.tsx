@@ -18,6 +18,7 @@ import {
   ALL_QUESTIONS,
   getMicrotopicsForTrack,
 } from '../../data/curriculum';
+import { PLANETS } from '../../data/planetsAndCopyAbilities';
 import { classifyEngineerLevel } from '../../engine/psychometrics';
 import {
   applyErrorTagToLastAttempt,
@@ -31,7 +32,7 @@ import type {
   ExerciseQuestion,
   UserStudyProfile,
 } from '../../types/study';
-import { CopyAbilityBadge, KirbyMascot } from '../KirbyArtwork';
+import { CopyAbilityBadge } from '../KirbyArtwork';
 import { MathMarkdown } from '../MathMarkdown';
 import type { AppViewId } from './DashboardView';
 
@@ -94,6 +95,9 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
     [profile.activeTrack]
   );
 
+  const [courseFilter, setCourseFilter] = useState<string>('all');
+  const [showFilterDrawer, setShowFilterDrawer] = useState(false);
+
   const [microtopicFilter, setMicrotopicFilter] = useState<string>(() => {
     if (initialMicrotopicFilter && initialMicrotopicFilter !== 'all') {
       return initialMicrotopicFilter;
@@ -153,11 +157,21 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
     return map;
   }, [profile.microtopics]);
 
+  const courseTopics = useMemo(() => {
+    if (courseFilter === 'all') return ALL_MICROTOPICS;
+    return ALL_MICROTOPICS.filter((m) => m.planetId === courseFilter);
+  }, [courseFilter]);
+
   const filteredQuestions = useMemo(() => {
     const validTrackIds = new Set(trackMicrotopics.map((m) => m.id));
+    const validCourseIds = new Set(courseTopics.map((m) => m.id));
     const list = ALL_QUESTIONS.filter((q) => {
       if (microtopicFilter === 'all') {
-        if (!validTrackIds.has(q.microtopicId)) return false;
+        if (courseFilter !== 'all') {
+          if (!validCourseIds.has(q.microtopicId)) return false;
+        } else if (!validTrackIds.has(q.microtopicId)) {
+          return false;
+        }
       } else if (q.microtopicId !== microtopicFilter) {
         return false;
       }
@@ -202,6 +216,8 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
     return list;
   }, [
     trackMicrotopics,
+    courseTopics,
+    courseFilter,
     microtopicFilter,
     categoryFilter,
     boardFilter,
@@ -394,298 +410,274 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Filter & Auto-Save Status Bar */}
-      <section className="dream-card p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <KirbyMascot
-              ability={currentMt?.copyAbility ?? 'magolor'}
-              size={38}
-            />
-            <h1 className="text-base sm:text-lg font-bold text-[var(--text-primary)]">
-              Banco Gigante de Questões (600 por Micro-Matéria)
-            </h1>
-            <span className="text-xs font-mono px-2.5 py-0.5 rounded-md bg-[var(--kirby-pink-soft)] border border-[var(--border-strong)] text-[var(--kirby-pink)] font-bold">
-              {filteredQuestions.length.toLocaleString('pt-BR')} de{' '}
-              {ALL_QUESTIONS.length.toLocaleString('pt-BR')} questões
-            </span>
-            <span className="text-xs font-mono px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 inline-flex items-center gap-1">
-              <Save className="w-3 h-3" />
-              {lastSavedLabel} ({solvedInFilterCount} resolvidas no filtro)
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowScratchpad((s) => !s)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition cursor-pointer ${
-              showScratchpad
-                ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink)]'
-                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <PenLine className="w-3.5 h-3.5" />
-            {showScratchpad ? 'Ocultar Rascunho' : 'Abrir Rascunho de Cálculo'}
-          </button>
-        </div>
-
-        {/* Escada Progressiva de Dificuldade ("Do Bem Básico ao Nível Atual") */}
-        <div className="p-3 rounded-xl bg-gradient-to-r from-emerald-50/70 via-amber-50/50 to-pink-50/60 border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-bold text-[var(--text-primary)]">
-            🌱 Escada de Dificuldade (Para voltar a estudar do Básico):
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                ['basic-first', '🌱 Ordem Progressiva (Mais Fáceis Primeiro)'],
-                ['easy-only', '🟢 1. Só Aquecimento Básico (UNIP Base)'],
-                ['mid-only', '🟡 2. Nível Concurso Intermediário'],
-                ['hard-only', '🔴 3. Nível Avançado & Europa'],
-                ['all', '📋 Ordem Original do Banco'],
-              ] as const
-            ).map(([diffId, diffLabel]) => (
-              <button
-                key={diffId}
-                type="button"
-                onClick={() => {
-                  setDifficultyLadder(diffId);
-                  handleFilterResetIndex();
-                }}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                  difficultyLadder === diffId
-                    ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink-deep)]'
-                    : 'bg-white text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {diffLabel}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Category Quick Pills: Todos | Concursos | Vestibulares | Processos Seletivos Europeus */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          {(
-            [
-              ['all', 'Todos (Vestibular + Concurso + Processo Seletivo)'],
-              ['concurso', 'Concursos (Petrobras / Cebraspe / FGV / Marinha)'],
-              ['vestibular', 'Vestibulares (ITA / IME / FUVEST / UNICAMP)'],
-              ['europa', 'Processos Seletivos Europeus (CERN / ESA / Offshore / UE)'],
-            ] as const
-          ).map(([catId, label]) => (
-            <button
-              key={catId}
-              type="button"
-              onClick={() => {
-                setCategoryFilter(catId);
+      {/* Clean, Compact Duolingo-Style Top Bar (Separado por Cursos!) */}
+      <section className="dream-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Course + Unit + Difficulty Selectors */}
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+            <select
+              aria-label="Filtrar por Curso"
+              value={courseFilter}
+              onChange={(e) => {
+                setCourseFilter(e.target.value);
+                setMicrotopicFilter('all');
                 handleFilterResetIndex();
               }}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                categoryFilter === catId
-                  ? 'bg-[var(--kirby-pink)] text-white'
-                  : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]'
-              }`}
+              className="px-3 py-1.5 text-xs font-bold rounded-xl border border-[var(--border-strong)] bg-[var(--kirby-pink-soft)]/60 text-[var(--text-primary)] focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
             >
-              {label}
-            </button>
-          ))}
-        </div>
+              <option value="all">📚 Todos os 7 Cursos</option>
+              {PLANETS.map((p, i) => (
+                <option key={p.id} value={p.id}>
+                  Curso {i + 1}: {p.name}
+                </option>
+              ))}
+            </select>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-              Micro-Matéria (600 questões cada)
-            </label>
             <select
+              aria-label="Filtrar por Unidade"
               value={microtopicFilter}
               onChange={(e) => {
                 setMicrotopicFilter(e.target.value);
                 handleFilterResetIndex();
               }}
-              className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--kirby-pink)]"
+              className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] max-w-xs truncate focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
             >
               <option value="all">
-                Todas da Trilha ({trackMicrotopics.length} matérias •{' '}
-                {(trackMicrotopics.length * 600).toLocaleString('pt-BR')} questões)
+                Todas as Unidades ({courseTopics.length} unid.)
               </option>
-              {ALL_MICROTOPICS.map((mt) => (
+              {courseTopics.map((mt) => (
                 <option key={mt.id} value={mt.id}>
-                  {mt.code} — {mt.title} (600 questões)
+                  {mt.code} — {mt.title}
                 </option>
               ))}
             </select>
-          </div>
 
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-              Banca / Instituição
-            </label>
             <select
-              value={boardFilter}
+              aria-label="Nível de dificuldade"
+              value={difficultyLadder}
               onChange={(e) => {
-                setBoardFilter(
-                  e.target.value as
-                    | ExamBoard
-                    | 'all'
-                    | 'all_europe'
-                    | 'all_vestibular'
-                );
+                setDifficultyLadder(e.target.value as DifficultyLadderFilter);
                 handleFilterResetIndex();
               }}
-              className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--kirby-pink)]"
+              className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
             >
-              <option value="all">Todas as Bancas e Instituições</option>
-              <option value="all_vestibular">
-                🎓 Todos os Vestibulares (ITA / IME / FUVEST / UNICAMP)
-              </option>
-              <option value="all_europe">
-                🇪🇺 Todos os Processos Europeus (CERN / ESA / EPSO / Offshore / CEng)
-              </option>
-              <option value="Cesgranrio">Cesgranrio (Petrobras / Transpetro / BNDES)</option>
-              <option value="Cebraspe">Cebraspe (Petrobras / ANP — Certo/Errado)</option>
-              <option value="FGV">FGV (EPE / Eletrobras / Concursos)</option>
-              <option value="Marinha CP-CEM">Marinha do Brasil (CP-CEM)</option>
-              <option value="Vunesp">Vunesp</option>
-              <option value="FCC">FCC</option>
-              <option value="Vestibular — ITA / IME">
-                🎓 Vestibular — ITA / IME (Engenharia Militar & Aeroespacial)
-              </option>
-              <option value="Vestibular — FUVEST / UNICAMP">
-                🎓 Vestibular — FUVEST (Poli-USP) / UNICAMP
-              </option>
-              <option value="Europa — CERN / ESA">
-                🇪🇺 Europa — CERN / ESA (Genebra & Agência Espacial)
-              </option>
-              <option value="Europa — Energy Offshore (Equinor/Shell)">
-                🇪🇺 Europa — Energy Offshore (Equinor / Shell / Mar do Norte)
-              </option>
-              <option value="Europa — EPSO / UE">
-                🇪🇺 Europa — EPSO / União Europeia
-              </option>
-              <option value="Europa — CEng / Ordem dos Engenheiros">
-                🇪🇺 Europa — CEng / Ordem dos Engenheiros (FEANI)
-              </option>
+              <option value="basic-first">🌱 Ordem Progressiva (Fáceis 1º)</option>
+              <option value="easy-only">🟢 1. Só Básicas (Aquecimento)</option>
+              <option value="mid-only">🟡 2. Nível Intermediário</option>
+              <option value="hard-only">🔴 3. Nível Avançado & Europa</option>
+              <option value="all">📋 Ordem Original</option>
+            </select>
+
+            <select
+              aria-label="Categoria de prova"
+              value={categoryFilter}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value as ExamCategoryFilter);
+                handleFilterResetIndex();
+              }}
+              className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--kirby-pink)] cursor-pointer"
+            >
+              <option value="all">Todas as Origens ({filteredQuestions.length})</option>
+              <option value="concurso">Concursos (Petrobras / Cebraspe / FGV)</option>
+              <option value="vestibular">Vestibulares (ITA / IME / FUVEST)</option>
+              <option value="europa">Processos Europeus (CERN / ESA / UE)</option>
             </select>
           </div>
 
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-              Modalidade
-            </label>
-            <select
-              value={typeFilter}
-              onChange={(e) => {
-                setTypeFilter(e.target.value as 'all' | 'mcq5' | 'cebraspe_tf');
-                handleFilterResetIndex();
-              }}
-              className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--kirby-pink)]"
+          {/* Right Action Pills: Question Jump Drawer + Scratchpad + Auto-Save Status */}
+          <div className="flex items-center gap-2 shrink-0">
+            <span
+              title={lastSavedLabel}
+              className="hidden xl:inline-flex items-center gap-1 text-[11px] font-mono text-emerald-700 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 rounded-lg"
             >
-              <option value="all">Múltipla Escolha + Certo/Errado</option>
-              <option value="mcq5">5 Alternativas (A–E)</option>
-              <option value="cebraspe_tf">Certo / Errado (Cebraspe)</option>
-            </select>
-          </div>
+              <Save className="w-3 h-3" />
+              Salvo ({solvedInFilterCount} feitas)
+            </span>
 
-          <div className="flex items-end">
-            <label className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer text-xs font-semibold text-[var(--text-primary)]">
-              <input
-                type="checkbox"
-                checked={onlyUnresolved}
-                onChange={(e) => {
-                  setOnlyUnresolved(e.target.checked);
-                  handleFilterResetIndex();
-                }}
-              />
-              Somente ainda não acertadas
-            </label>
+            <button
+              type="button"
+              onClick={() => setShowFilterDrawer((o) => !o)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                showFilterDrawer
+                  ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink)]'
+                  : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:border-[var(--kirby-pink)]'
+              }`}
+            >
+              🔢 Pular Questão / Banca ▾
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowScratchpad((s) => !s)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 transition cursor-pointer ${
+                showScratchpad
+                  ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink)]'
+                  : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <PenLine className="w-3.5 h-3.5" />
+              <span>Rascunho</span>
+            </button>
           </div>
         </div>
 
-        {/* Paginated Window Strip (30 items per page) + Direct Jump Input */}
-        {filteredQuestions.length > 0 && (
-          <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={pageStart === 0}
-                  onClick={() => goToIndex(Math.max(0, pageStart - PAGE_WINDOW_SIZE))}
-                  className="px-2.5 py-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono font-semibold text-[11px] text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer"
+        {/* Collapsible Drawer: Specific Board, Modality & 30-Question Jump Strip */}
+        {showFilterDrawer && (
+          <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                  Banca Específica
+                </label>
+                <select
+                  value={boardFilter}
+                  onChange={(e) => {
+                    setBoardFilter(
+                      e.target.value as
+                        | ExamBoard
+                        | 'all'
+                        | 'all_europe'
+                        | 'all_vestibular'
+                    );
+                    handleFilterResetIndex();
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
                 >
-                  « Anteriores {PAGE_WINDOW_SIZE}
-                </button>
-                <span className="font-mono text-[11px] text-[var(--text-secondary)] px-1">
-                  Exibindo <strong>{pageStart + 1}</strong>–
-                  <strong>{pageEnd}</strong> de{' '}
-                  <strong>{filteredQuestions.length.toLocaleString('pt-BR')}</strong>
-                </span>
-                <button
-                  type="button"
-                  disabled={pageEnd >= filteredQuestions.length}
-                  onClick={() => goToIndex(pageEnd)}
-                  className="px-2.5 py-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono font-semibold text-[11px] text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer"
-                >
-                  Próximas {PAGE_WINDOW_SIZE} »
-                </button>
+                  <option value="all">Todas as Bancas</option>
+                  <option value="Cesgranrio">Cesgranrio (Petrobras / Transpetro)</option>
+                  <option value="Cebraspe">Cebraspe (Certo / Errado)</option>
+                  <option value="FGV">FGV</option>
+                  <option value="Marinha CP-CEM">Marinha CP-CEM</option>
+                  <option value="Vunesp">Vunesp</option>
+                  <option value="Vestibular — ITA / IME">Vestibular — ITA / IME</option>
+                  <option value="Vestibular — FUVEST / UNICAMP">Vestibular — FUVEST / UNICAMP</option>
+                  <option value="Europa — CERN / ESA">Europa — CERN / ESA</option>
+                  <option value="Europa — Energy Offshore (Equinor/Shell)">Europa — Offshore (Equinor/Shell)</option>
+                  <option value="Europa — EPSO / UE">Europa — EPSO / UE</option>
+                  <option value="Europa — CEng / Ordem dos Engenheiros">Europa — Ordem dos Engenheiros</option>
+                </select>
               </div>
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const num = Number(jumpInput);
-                  if (!Number.isNaN(num) && num >= 1) {
-                    goToIndex(num - 1);
-                    setJumpInput('');
-                  }
-                }}
-                className="flex items-center gap-1.5"
-              >
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Ir p/ nº:
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={filteredQuestions.length}
-                  value={jumpInput}
-                  onChange={(e) => setJumpInput(e.target.value)}
-                  placeholder={`1..${filteredQuestions.length}`}
-                  className="w-24 px-2 py-0.5 text-xs font-mono rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
-                />
-                <button
-                  type="submit"
-                  className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-primary)] cursor-pointer"
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                  Formato da Questão
+                </label>
+                <select
+                  value={typeFilter}
+                  onChange={(e) => {
+                    setTypeFilter(e.target.value as 'all' | 'mcq5' | 'cebraspe_tf');
+                    handleFilterResetIndex();
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
                 >
-                  Ir
-                </button>
-              </form>
+                  <option value="all">Múltipla Escolha + Certo/Errado</option>
+                  <option value="mcq5">5 Alternativas (A–E)</option>
+                  <option value="cebraspe_tf">Certo / Errado (Cebraspe)</option>
+                </select>
+              </div>
+
+              <div className="flex items-end">
+                <label className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] cursor-pointer text-xs font-semibold text-[var(--text-primary)]">
+                  <input
+                    type="checkbox"
+                    checked={onlyUnresolved}
+                    onChange={(e) => {
+                      setOnlyUnresolved(e.target.checked);
+                      handleFilterResetIndex();
+                    }}
+                  />
+                  Somente ainda não acertadas
+                </label>
+              </div>
             </div>
 
-            <div className="flex flex-wrap gap-1">
-              {visiblePageQuestions.map((q, localIdx) => {
-                const idx = pageStart + localIdx;
-                const status = questionStatusMap.get(q.id);
-                const active = idx === safeIdx;
-                const pillCls = active
-                  ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink)]'
-                  : status === true
-                    ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30'
-                    : status === false
-                      ? 'bg-rose-500/15 text-rose-700 border-rose-500/30'
-                      : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)]';
+            {filteredQuestions.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={pageStart === 0}
+                      onClick={() =>
+                        goToIndex(Math.max(0, pageStart - PAGE_WINDOW_SIZE))
+                      }
+                      className="px-2.5 py-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono font-semibold text-[11px] text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer"
+                    >
+                      « Anteriores {PAGE_WINDOW_SIZE}
+                    </button>
+                    <span className="font-mono text-[11px] text-[var(--text-secondary)] px-1">
+                      <strong>{pageStart + 1}</strong>–<strong>{pageEnd}</strong> de{' '}
+                      <strong>{filteredQuestions.length.toLocaleString('pt-BR')}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={pageEnd >= filteredQuestions.length}
+                      onClick={() => goToIndex(pageEnd)}
+                      className="px-2.5 py-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono font-semibold text-[11px] text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer"
+                    >
+                      Próximas {PAGE_WINDOW_SIZE} »
+                    </button>
+                  </div>
 
-                return (
-                  <button
-                    key={q.id}
-                    type="button"
-                    onClick={() => goToIndex(idx)}
-                    className={`min-w-8 h-7 px-1.5 rounded-md text-[11px] font-mono font-bold border transition cursor-pointer ${pillCls}`}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const num = Number(jumpInput);
+                      if (!Number.isNaN(num) && num >= 1) {
+                        goToIndex(num - 1);
+                        setJumpInput('');
+                      }
+                    }}
+                    className="flex items-center gap-1.5"
                   >
-                    {idx + 1}
-                  </button>
-                );
-              })}
-            </div>
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      Ir p/ nº:
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={filteredQuestions.length}
+                      value={jumpInput}
+                      onChange={(e) => setJumpInput(e.target.value)}
+                      placeholder={`1..${filteredQuestions.length}`}
+                      className="w-24 px-2 py-0.5 text-xs font-mono rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                    />
+                    <button
+                      type="submit"
+                      className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-primary)] cursor-pointer"
+                    >
+                      Ir
+                    </button>
+                  </form>
+                </div>
+
+                <div className="flex flex-wrap gap-1">
+                  {visiblePageQuestions.map((q, localIdx) => {
+                    const idx = pageStart + localIdx;
+                    const status = questionStatusMap.get(q.id);
+                    const active = idx === safeIdx;
+                    const pillCls = active
+                      ? 'bg-[var(--kirby-pink)] text-white border-[var(--kirby-pink)]'
+                      : status === true
+                        ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30'
+                        : status === false
+                          ? 'bg-rose-500/15 text-rose-700 border-rose-500/30'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)]';
+
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => goToIndex(idx)}
+                        className={`min-w-8 h-7 px-1.5 rounded-md text-[11px] font-mono font-bold border transition cursor-pointer ${pillCls}`}
+                      >
+                        {idx + 1}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>
