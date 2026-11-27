@@ -662,7 +662,7 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
         </div>
 
         {/* Question Prompt */}
-        <div className="font-[var(--font-sans)] text-base sm:text-lg text-[#3C3C3C] leading-relaxed">
+        <div className="font-[var(--font-sans)] text-base sm:text-lg font-medium text-[#3C3C3C] leading-relaxed">
           <MathMarkdown text={currentQuestion.statementMarkdown} />
         </div>
 
@@ -779,15 +779,15 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
               </button>
             </div>
 
-            <div className="font-[var(--font-sans)] text-sm sm:text-base text-[#3C3C3C] leading-relaxed space-y-3">
+            <div className="font-[var(--font-sans)] text-base sm:text-lg text-[#3C3C3C] leading-relaxed space-y-3">
               <MathMarkdown text={currentQuestion.solutionStepsMarkdown.join('\n\n')} />
             </div>
 
             {/* Exam Tip */}
             {currentQuestion.trapNote && (
-              <div className="p-3 bg-[#FEF6DC] border border-[#FFC800] rounded-xl text-xs text-[#3C3C3C]">
-                <span className="font-bold text-[#E5A400] block mb-0.5">Pegadinha / Dica de Prova:</span>
-                <span>{currentQuestion.trapNote}</span>
+              <div className="p-3.5 bg-[#FEF6DC] border border-[#FFC800] rounded-xl text-sm text-[#3C3C3C] space-y-1">
+                <span className="font-bold text-[#E5A400] block text-xs uppercase tracking-wide">Pegadinha / Dica de Prova:</span>
+                <MathMarkdown text={currentQuestion.trapNote} />
               </div>
             )}
 

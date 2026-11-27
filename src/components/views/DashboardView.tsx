@@ -597,12 +597,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {c.keyEquations.map((eq, eqIdx) => (
                     <div
                       key={eqIdx}
-                      className="p-3 bg-[#F7F7F7] border-l-4 border-[#1CB0F6] rounded-xl"
+                      className="p-3.5 bg-[#F7F7F7] border-l-4 border-[#1CB0F6] rounded-xl space-y-1.5"
                     >
-                      <div className="text-xs font-bold text-[#3C3C3C] mb-1">
+                      <div className="text-sm font-bold text-[#042C60]">
                         {eq.label}
                       </div>
-                      <div className="text-sm">
+                      <div className="text-base sm:text-lg overflow-x-auto py-1">
                         <MathBlock latex={eq.latex} />
                       </div>
                     </div>

@@ -48,13 +48,13 @@ export const ChoiceTile: React.FC<ChoiceTileProps> = ({
     >
       {/* Keycap (A, B, C, D, E) */}
       <span
-        className={`w-7 h-7 shrink-0 rounded-lg border-2 font-[var(--font-display)] font-extrabold text-xs flex items-center justify-center uppercase transition-colors ${keycapStyles}`}
+        className={`w-8 h-8 shrink-0 rounded-xl border-2 font-[var(--font-display)] font-extrabold text-sm flex items-center justify-center uppercase transition-colors ${keycapStyles}`}
       >
         {keycap}
       </span>
 
       {/* Content text (supports KaTeX) */}
-      <div className="flex-1 font-[var(--font-sans)] text-sm sm:text-base text-[#3C3C3C] leading-snug">
+      <div className="flex-1 font-[var(--font-sans)] text-base sm:text-lg text-[#3C3C3C] leading-relaxed">
         {children}
       </div>
     </button>

@@ -306,44 +306,44 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             {activeStep === 'degrau-1' && (
               <div className="space-y-6">
                 {/* Real World Analogy Card */}
-                <div className="p-5 bg-[#F7F7F7] border-l-4 border-[#58CC02] rounded-2xl space-y-2">
+                <div className="p-5 sm:p-6 bg-[#F7F7F7] border-l-4 border-[#58CC02] rounded-2xl space-y-3">
                   <div className="flex items-center gap-2 text-xs font-[var(--font-display)] font-extrabold text-[#58A700] uppercase tracking-wide">
                     <Sparkles className="w-4 h-4" />
                     <span>Analogia da Vida Real: {currentChapter.realWorldAnalogy.title}</span>
                   </div>
-                  <p className="font-[var(--font-sans)] text-sm sm:text-base text-[#3C3C3C] leading-relaxed">
-                    {currentChapter.realWorldAnalogy.analogyText}
-                  </p>
-                  <p className="text-xs font-semibold text-[#58A700] pt-1">
-                    🔗 Conexão Petrobras: {currentChapter.realWorldAnalogy.petrobrasConnection}
-                  </p>
+                  <div className="font-[var(--font-sans)] text-base sm:text-lg text-[#3C3C3C] leading-relaxed">
+                    <MathMarkdown text={currentChapter.realWorldAnalogy.analogyText} />
+                  </div>
+                  <div className="text-sm font-semibold text-[#58A700] pt-1 border-t border-[#E5E5E5]/60">
+                    <MathMarkdown text={'🔗 Conexão Petrobras: ' + currentChapter.realWorldAnalogy.petrobrasConnection} />
+                  </div>
                 </div>
 
                 {/* 3-Column Clean Table: Dicionário das Variáveis */}
                 <div className="space-y-3">
-                  <h3 className="font-[var(--font-display)] font-extrabold text-base text-[#3C3C3C]">
+                  <h3 className="font-[var(--font-display)] font-extrabold text-lg text-[#3C3C3C]">
                     📖 Dicionário de Fórmulas em Português Claro
                   </h3>
-                  <div className="border-2 border-[#E5E5E5] rounded-2xl overflow-hidden">
-                    <table className="w-full text-left text-xs sm:text-sm">
-                      <thead className="bg-[#F7F7F7] border-b-2 border-[#E5E5E5] text-[#777777] font-[var(--font-display)] font-extrabold uppercase">
+                  <div className="border-2 border-[#E5E5E5] rounded-2xl overflow-hidden bg-white">
+                    <table className="w-full text-left text-sm sm:text-base">
+                      <thead className="bg-[#F7F7F7] border-b-2 border-[#E5E5E5] text-[#777777] font-[var(--font-display)] font-extrabold uppercase text-xs">
                         <tr>
-                          <th className="p-3">Símbolo</th>
-                          <th className="p-3">O que significa na prática</th>
-                          <th className="p-3">Unidade SI</th>
+                          <th className="p-3.5">Símbolo</th>
+                          <th className="p-3.5">O que significa na prática</th>
+                          <th className="p-3.5">Unidade SI</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E5E5E5] font-[var(--font-sans)] text-[#3C3C3C]">
                         {currentChapter.simpleConcepts.map((concept, idx) => (
                           <tr key={idx} className="hover:bg-[#F7F7F7]/60">
-                            <td className="p-3 font-mono font-bold text-[#1CB0F6]">
-                              {concept.term}
+                            <td className="p-3.5 font-bold text-[#1CB0F6]">
+                              <MathMarkdown text={concept.term} />
                             </td>
-                            <td className="p-3 leading-snug">
-                              {concept.plainMeaning}
+                            <td className="p-3.5 leading-relaxed">
+                              <MathMarkdown text={concept.plainMeaning} />
                             </td>
-                            <td className="p-3 font-mono text-[#777777]">
-                              {concept.unitHint}
+                            <td className="p-3.5 text-[#777777]">
+                              <MathMarkdown text={concept.unitHint} />
                             </td>
                           </tr>
                         ))}
@@ -357,7 +357,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             {/* Degrau 2: Base UNIP & Exemplo Resolvido Passo a Passo */}
             {activeStep === 'degrau-2' && currentChapter.workedExample && (
               <div className="space-y-6">
-                <div className="p-5 sm:p-6 bg-[#DDF4FF] border-2 border-[#1CB0F6] border-l-4 rounded-2xl space-y-4">
+                <div className="p-5 sm:p-7 bg-[#DDF4FF] border-2 border-[#1CB0F6] border-l-4 rounded-2xl space-y-4">
                   <div className="flex items-center justify-between gap-2 border-b border-[#1CB0F6]/30 pb-2">
                     <span className="font-[var(--font-display)] font-extrabold text-xs text-[#042C60] uppercase tracking-wider">
                       {currentChapter.workedExample.contextBadge}
@@ -367,20 +367,22 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     </span>
                   </div>
 
-                  <h3 className="font-[var(--font-display)] font-extrabold text-lg text-[#042C60]">
+                  <h3 className="font-[var(--font-display)] font-extrabold text-xl text-[#042C60]">
                     {currentChapter.workedExample.title}
                   </h3>
 
-                  <p className="font-[var(--font-sans)] text-sm sm:text-base text-[#3C3C3C] leading-relaxed">
-                    {currentChapter.workedExample.problemStatement}
-                  </p>
+                  <div className="font-[var(--font-sans)] text-base sm:text-lg text-[#3C3C3C] leading-relaxed">
+                    <MathMarkdown text={currentChapter.workedExample.problemStatement} />
+                  </div>
 
                   {/* Given data */}
-                  <div className="p-3 bg-white/80 rounded-xl border border-[#1CB0F6]/30 text-xs text-[#3C3C3C] space-y-1">
-                    <span className="font-bold block text-[#042C60]">Dados Fornecidos:</span>
-                    <ul className="list-disc list-inside space-y-0.5 font-mono">
+                  <div className="p-4 bg-white/90 rounded-xl border border-[#1CB0F6]/30 text-sm text-[#3C3C3C] space-y-1.5">
+                    <span className="font-bold block text-sm text-[#042C60]">Dados Fornecidos:</span>
+                    <ul className="list-disc list-inside space-y-1">
                       {currentChapter.workedExample.givenData.map((d, idx) => (
-                        <li key={idx}>{d}</li>
+                        <li key={idx} className="leading-relaxed">
+                          <MathMarkdown text={d} />
+                        </li>
                       ))}
                     </ul>
                   </div>
@@ -388,15 +390,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   {/* Step-by-step resolution */}
                   <div className="space-y-3 pt-2">
                     {currentChapter.workedExample.steps.map((st) => (
-                      <div key={st.stepNumber} className="p-3.5 bg-white rounded-xl border border-[#E5E5E5] space-y-1.5">
-                        <span className="font-[var(--font-display)] font-extrabold text-xs text-[#1899D6] uppercase">
+                      <div key={st.stepNumber} className="p-4 bg-white rounded-xl border border-[#E5E5E5] space-y-2">
+                        <span className="font-[var(--font-display)] font-extrabold text-xs text-[#1899D6] uppercase tracking-wide block">
                           Passo {st.stepNumber}: {st.title}
                         </span>
-                        <p className="font-[var(--font-sans)] text-xs sm:text-sm text-[#3C3C3C] leading-relaxed">
-                          {st.explanation}
-                        </p>
+                        <div className="font-[var(--font-sans)] text-sm sm:text-base text-[#3C3C3C] leading-relaxed">
+                          <MathMarkdown text={st.explanation} />
+                        </div>
                         {st.formulaOrMath && (
-                          <div className="py-1">
+                          <div className="py-2 px-3 bg-[#F7F7F7] rounded-lg border border-[#E5E5E5]">
                             <MathBlock latex={st.formulaOrMath} />
                           </div>
                         )}
@@ -405,14 +407,16 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   </div>
 
                   {/* Final Answer */}
-                  <div className="p-3 bg-[#DBF8C5] border border-[#58CC02] rounded-xl text-xs sm:text-sm font-bold text-[#58A700] flex items-center justify-between">
+                  <div className="p-3.5 bg-[#DBF8C5] border-2 border-[#58CC02] rounded-xl text-sm sm:text-base font-bold text-[#58A700] flex items-center justify-between gap-2">
                     <span>Resultado Final:</span>
-                    <span className="font-mono">{currentChapter.workedExample.finalAnswer}</span>
+                    <div>
+                      <MathMarkdown text={currentChapter.workedExample.finalAnswer} />
+                    </div>
                   </div>
 
-                  <p className="text-xs text-[#777777] italic">
-                    💡 Dica do Momo: {currentChapter.workedExample.takeawayTip}
-                  </p>
+                  <div className="text-xs sm:text-sm text-[#777777] italic">
+                    <MathMarkdown text={'💡 Dica do Momo: ' + currentChapter.workedExample.takeawayTip} />
+                  </div>
                 </div>
               </div>
             )}
@@ -425,7 +429,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     <Zap className="w-5 h-5 text-[#FF9600]" />
                     <span>Como a Cesgranrio & Bancas cobram este assunto</span>
                   </h3>
-                  <p className="font-[var(--font-sans)] text-sm text-[#3C3C3C] leading-relaxed">
+                  <p className="font-[var(--font-sans)] text-sm sm:text-base text-[#3C3C3C] leading-relaxed">
                     A banca quase nunca cobra o conceito isolado: ela costuma associar a hipótese simplificadora (ex.: escoamento incompressível, gás ideal) e inverter unidades de pressão ou temperatura (ex.: bar vs. kPa, °C vs. K).
                   </p>
                 </div>
@@ -440,10 +444,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       {currentChapter.examShortcutChecklist.map((item, idx) => (
                         <div
                           key={idx}
-                          className="p-3 bg-white border-2 border-[#E5E5E5] rounded-xl flex items-start gap-2.5 text-xs sm:text-sm font-[var(--font-sans)] text-[#3C3C3C]"
+                          className="p-3.5 bg-white border-2 border-[#E5E5E5] rounded-xl flex items-start gap-3 text-sm sm:text-base font-[var(--font-sans)] text-[#3C3C3C]"
                         >
-                          <CheckCircle2 className="w-4 h-4 text-[#FF9600] shrink-0 mt-0.5" />
-                          <span>{item}</span>
+                          <CheckCircle2 className="w-5 h-5 text-[#FF9600] shrink-0 mt-0.5" />
+                          <div className="flex-1 min-w-0">
+                            <MathMarkdown text={item} />
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -456,7 +462,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             {activeStep === 'degrau-4' && (
               <div className="space-y-6">
                 <div className="space-y-4">
-                  <h3 className="font-[var(--font-display)] font-extrabold text-base text-[#3C3C3C]">
+                  <h3 className="font-[var(--font-display)] font-extrabold text-lg text-[#3C3C3C]">
                     📐 Deduções Matemáticas e Equações Fundamentais
                   </h3>
 
@@ -467,10 +473,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                           key={eqIdx}
                           className="p-4 bg-[#F7F7F7] border-l-4 border-[#1CB0F6] rounded-xl space-y-2"
                         >
-                          <div className="text-xs font-bold text-[#042C60]">
+                          <div className="text-sm font-bold text-[#042C60]">
                             {eq.label}
                           </div>
-                          <div className="overflow-x-auto py-1">
+                          <div className="overflow-x-auto py-1 text-base sm:text-lg">
                             <MathBlock latex={eq.latex} />
                           </div>
                         </div>
@@ -494,11 +500,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <h4 className="font-[var(--font-display)] font-extrabold text-sm text-[#3C3C3C] uppercase tracking-wider">
                 ❤️ Resumo de 1 Minuto para Guardar no Coração
               </h4>
-              <ul className="space-y-1.5 font-[var(--font-sans)] text-xs sm:text-sm text-[#3C3C3C]">
+              <ul className="space-y-2 font-[var(--font-sans)] text-sm sm:text-base text-[#3C3C3C]">
                 {apostilaBook.oneMinuteSummary.map((item, idx) => (
-                  <li key={idx} className="flex items-start gap-2">
-                    <span className="text-[#58CC02] font-bold">•</span>
-                    <span>{item}</span>
+                  <li key={idx} className="flex items-start gap-2.5">
+                    <span className="text-[#58CC02] font-bold text-lg leading-none mt-0.5">•</span>
+                    <div className="flex-1 min-w-0">
+                      <MathMarkdown text={item} />
+                    </div>
                   </li>
                 ))}
               </ul>

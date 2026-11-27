@@ -624,13 +624,13 @@ export const IPadStudioView: React.FC<IPadStudioViewProps> = ({
                   <span className="text-[#58A700]">+30 💎</span>
                 </div>
 
-                <div className="text-xs sm:text-sm font-[var(--font-sans)] text-[#3C3C3C] leading-relaxed">
+                <div className="text-sm sm:text-base font-[var(--font-sans)] text-[#3C3C3C] leading-relaxed">
                   <MathMarkdown text={aiResponse.markdownFeedback} />
                 </div>
 
-                <div className="p-2.5 bg-white rounded-lg border border-[#E5E5E5] text-xs text-[#777777]">
-                  <span className="font-bold text-[#3C3C3C]">Próximo Passo: </span>
-                  <span>{aiResponse.suggestedNextStep}</span>
+                <div className="p-3 bg-white rounded-lg border border-[#E5E5E5] text-xs sm:text-sm text-[#777777] space-y-1">
+                  <span className="font-bold text-[#3C3C3C] block">Próximo Passo Recomendado: </span>
+                  <MathMarkdown text={aiResponse.suggestedNextStep} />
                 </div>
               </div>
             )}

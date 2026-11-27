@@ -2263,7 +2263,7 @@ function genMaintReliability(idx: number): ExerciseQuestion {
       options,
       correctIndex,
       solutionStepsMarkdown: [
-        `Para distribuição exponencial de falhas ($\beta = 1$ de Weibull), a função confiabilidade é $R(t) = e^{-\\lambda t} = e^{-t / \\text{MTBF}}$.`,
+        `Para distribuição exponencial de falhas ($\\beta = 1$ de Weibull), a função confiabilidade é $R(t) = e^{-\\lambda t} = e^{-t / \\text{MTBF}}$.`,
         `Calculando a razão $t / \\text{MTBF} = ${t} / ${mtbf} = ${(t / mtbf).toFixed(4)}$.`,
         `Portanto, $R(${t}) = e^{-${(t / mtbf).toFixed(4)}} = ${R.toFixed(2)}\\%$.`,
       ],
